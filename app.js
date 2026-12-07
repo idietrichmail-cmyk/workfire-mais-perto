@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.04 · 04/11/2026";
+const APP_VERSAO = "Prod 2.05 · 07/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -1391,7 +1391,7 @@ function irParaModulo(id) {
   // Agendamento de Turmas usa a tela inteira (sem o limite de largura das demais telas)
   const mainAdmin = document.querySelector("#tela-admin main");
   if (mainAdmin) {
-    const larga = id === "agendamento_turmas" || id === "consulta_agenda";
+    const larga = id === "agendamento_turmas" || id === "consulta_agenda" || id === "disponibilidade_instrutores";
     mainAdmin.classList.toggle("max-w-6xl", !larga);
     mainAdmin.classList.toggle("max-w-none", larga);
     mainAdmin.classList.toggle("py-8", !larga);
@@ -14417,6 +14417,7 @@ let dispoMes = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let dispoCentrosRef = [];
 let dispoInstrutoresRef = [];
 let dispoDesmarcacaoPendenteSet = new Set(); // "instrutorId|AAAA-MM-DD"
+let dispoDiasMarcados = null; // Set com os dias (1..31) marcados na pesquisa; null = ainda não iniciado (todos marcados)
 
 const ESTILO_DISPO = {
   disponivel: "bg-teal-600",
@@ -14524,7 +14525,7 @@ async function carregarDisponibilidadeInstrutoresInit() {
   renderizarDisponibilidadeInstrutores();
 }
 
-const DISPO_LARG = { nome: 104, ct: 28, agend: 42, disp: 42, dia: 25 };
+const DISPO_LARG = { nome: 190, ct: 46, agend: 58, disp: 58, dia: 38 };
 const DISPO_LEFT = {
   nome: 0,
   ct: DISPO_LARG.nome,
@@ -14533,14 +14534,60 @@ const DISPO_LEFT = {
 };
 const DISPO_LARG_STICKY_TOTAL = DISPO_LARG.nome + DISPO_LARG.ct + DISPO_LARG.agend + DISPO_LARG.disp;
 
+// Dias marcados na pesquisa: ao escolher mês/ano todos voltam marcados.
+function dispoTodosDiasMarcados() {
+  const n = diasDoMesLista(dispoMes.getFullYear(), dispoMes.getMonth()).length;
+  dispoDiasMarcados = new Set(Array.from({ length: n }, (_, i) => i + 1));
+}
+function dispoMesMudou() {
+  dispoTodosDiasMarcados();
+  preencherSelectsMesDispo();
+  renderizarDisponibilidadeInstrutores();
+}
+function dispoDiasVisiveis() {
+  if (!dispoDiasMarcados) dispoTodosDiasMarcados();
+  return diasDoMesLista(dispoMes.getFullYear(), dispoMes.getMonth()).filter((d) => dispoDiasMarcados.has(d.getDate()));
+}
+// Instrutores que aparecem na consulta, considerando os dias marcados e o filtro "Exibir".
+function dispoInstrutoresDaConsulta(diasVisiveis, totalDiasMes) {
+  let lista = instrutoresFiltradosDispo();
+  const disp = (inst, d) => statusDispoDia(inst, formatarData(d)) === "disponivel";
+  // Só aplica a regra dos dias quando o usuário restringiu os dias (nem todos marcados)
+  if (diasVisiveis.length > 0 && diasVisiveis.length < totalDiasMes) {
+    const criterio = $("dispo-criterio-select").value;
+    lista = lista.filter((inst) => (criterio === "algum" ? diasVisiveis.some((d) => disp(inst, d)) : diasVisiveis.every((d) => disp(inst, d))));
+  }
+  if ($("dispo-exibir-select").value === "com_disponivel") {
+    lista = lista.filter((inst) => diasVisiveis.some((d) => disp(inst, d)));
+  }
+  return lista;
+}
+function renderizarDiasPesquisaDispo() {
+  const dias = diasDoMesLista(dispoMes.getFullYear(), dispoMes.getMonth());
+  if (!dispoDiasMarcados) dispoTodosDiasMarcados();
+  $("dispo-dias-box").innerHTML = dias.map((d) => {
+    const n = d.getDate();
+    const on = dispoDiasMarcados.has(n);
+    const fim = d.getDay() === 0 || d.getDay() === 6;
+    return `<label class="inline-flex flex-col items-center justify-center w-10 py-1 rounded-md border cursor-pointer select-none text-xs ${on ? "bg-amber-50 border-amber-400 text-slate-900" : "bg-white border-slate-300 text-slate-400"}">
+      <input type="checkbox" data-dispo-dia="${n}" class="sr-only" ${on ? "checked" : ""} />
+      <span class="font-semibold">${n}</span><span class="text-[9px] ${fim ? "text-rose-500" : "text-slate-400"}">${diasSemana[d.getDay()]}</span></label>`;
+  }).join("");
+}
+
 function renderizarDisponibilidadeInstrutores() {
   const ano = dispoMes.getFullYear();
   const mes = dispoMes.getMonth();
-  const dias = diasDoMesLista(ano, mes);
-  const instrutores = instrutoresFiltradosDispo();
+  const todosDias = diasDoMesLista(ano, mes);
+  const dias = dispoDiasVisiveis();
+  renderizarDiasPesquisaDispo();
+  const instrutores = dias.length ? dispoInstrutoresDaConsulta(dias, todosDias.length) : [];
 
-  $("dispo-resumo").textContent = `${instrutores.length} instrutor(es) · ${nomesMeses[mes]} ${ano}`;
+  $("dispo-resumo").textContent = `${instrutores.length} instrutor(es) · ${nomesMeses[mes]} ${ano} · ${dias.length} de ${todosDias.length} dia(s) marcado(s)`;
   const vazio = instrutores.length === 0;
+  $("dispo-vazio").textContent = dias.length === 0
+    ? "Nenhum dia marcado. Marque os dias que deseja pesquisar."
+    : "Nenhum instrutor encontrado para os filtros selecionados.";
   $("dispo-vazio").classList.toggle("hidden", !vazio);
   $("dispo-tabela-wrap").classList.toggle("hidden", vazio);
   if (vazio) {
@@ -14550,13 +14597,18 @@ function renderizarDisponibilidadeInstrutores() {
     return;
   }
 
+  // Tabela ocupa toda a largura disponível; com poucos dias marcados as colunas não ficam gigantes.
+  const minLargura = DISPO_LARG_STICKY_TOTAL + dias.length * DISPO_LARG.dia;
+  $("dispo-tabela").style.width = dias.length >= 15 ? "100%" : `${DISPO_LARG_STICKY_TOTAL + dias.length * 56}px`;
+  $("dispo-tabela").style.minWidth = `${minLargura}px`;
+
   $("dispo-thead").innerHTML = `
     <tr>
       <th class="sticky top-0 left-0 z-30 bg-slate-50 px-3 py-2 font-medium text-left border-b border-slate-200" style="width:${DISPO_LARG.nome}px;min-width:${DISPO_LARG.nome}px">Instrutor</th>
       <th title="Centro de Treinamento principal" class="sticky top-0 z-30 bg-slate-50 px-0.5 py-2 text-[10px] font-medium text-center border-b border-slate-200" style="left:${DISPO_LEFT.ct}px;width:${DISPO_LARG.ct}px;min-width:${DISPO_LARG.ct}px">CT</th>
-      <th title="Dias agendados no mês" class="sticky top-0 z-30 bg-slate-50 px-0.5 py-2 text-[10px] font-medium text-center border-b border-slate-200" style="left:${DISPO_LEFT.agend}px;width:${DISPO_LARG.agend}px;min-width:${DISPO_LARG.agend}px">Agend.</th>
-      <th title="Dias disponíveis no mês" class="sticky top-0 z-30 bg-slate-50 px-0.5 py-2 text-[10px] font-medium text-center border-b border-slate-200" style="left:${DISPO_LEFT.disp}px;width:${DISPO_LARG.disp}px;min-width:${DISPO_LARG.disp}px">Dispon.</th>
-      ${dias.map((d) => `<th class="sticky top-0 z-20 bg-slate-50 px-0.5 py-2 font-medium text-center border-b border-slate-200" style="width:${DISPO_LARG.dia}px;min-width:${DISPO_LARG.dia}px">${d.getDate()}<div class="text-[8px] font-normal text-slate-400">${diasSemana[d.getDay()]}</div></th>`).join("")}
+      <th title="Dias agendados (nos dias marcados)" class="sticky top-0 z-30 bg-slate-50 px-0.5 py-2 text-[10px] font-medium text-center border-b border-slate-200" style="left:${DISPO_LEFT.agend}px;width:${DISPO_LARG.agend}px;min-width:${DISPO_LARG.agend}px">Agend.</th>
+      <th title="Dias disponíveis (nos dias marcados)" class="sticky top-0 z-30 bg-slate-50 px-0.5 py-2 text-[10px] font-medium text-center border-b border-slate-200" style="left:${DISPO_LEFT.disp}px;width:${DISPO_LARG.disp}px;min-width:${DISPO_LARG.disp}px">Dispon.</th>
+      ${dias.map((d) => `<th class="sticky top-0 z-20 bg-slate-50 px-0.5 py-2 font-medium text-center border-b border-slate-200">${d.getDate()}<div class="text-[8px] font-normal text-slate-400">${diasSemana[d.getDay()]}</div></th>`).join("")}
     </tr>`;
 
   const subtotaisDisp = {};
@@ -14571,7 +14623,7 @@ function renderizarDisponibilidadeInstrutores() {
       const status = statusDispoDia(inst, dataStr);
       if (status === "agendado" || status === "cancelando") { totalAgendados++; subtotaisAgend[dataStr]++; }
       if (status === "disponivel") { totalDisponiveis++; subtotaisDisp[dataStr]++; }
-      return `<td class="p-0.5 text-center" style="width:${DISPO_LARG.dia}px;min-width:${DISPO_LARG.dia}px"><span title="${ROTULO_DISPO[status]} — ${formatarDataAbrev(dataStr)}" class="inline-flex w-full h-6 rounded ${ESTILO_DISPO[status]}"></span></td>`;
+      return `<td class="p-0.5 text-center"><span title="${ROTULO_DISPO[status]} — ${formatarDataAbrev(dataStr)}" class="inline-flex w-full h-7 rounded ${ESTILO_DISPO[status]}"></span></td>`;
     }).join("");
     return `
     <tr>
@@ -14585,36 +14637,44 @@ function renderizarDisponibilidadeInstrutores() {
 
   $("dispo-tfoot").innerHTML = `
     <tr class="border-t-2 border-slate-200">
-      <td colspan="4" title="Quantidade de instrutores disponíveis em cada dia" class="sticky left-0 z-10 bg-slate-50 px-2 py-1.5 font-medium text-slate-600 text-xs whitespace-nowrap overflow-hidden text-ellipsis" style="width:${DISPO_LARG_STICKY_TOTAL}px;min-width:${DISPO_LARG_STICKY_TOTAL}px">📌 Disponíveis/dia</td>
-      ${dias.map((d) => { const qtd = subtotaisDisp[formatarData(d)]; return `<td class="p-0.5 text-center" style="width:${DISPO_LARG.dia}px;min-width:${DISPO_LARG.dia}px"><span class="inline-flex items-center justify-center w-full h-6 rounded text-[11px] font-semibold ${corSubtotalDisponiveisDispo(qtd)}">${qtd}</span></td>`; }).join("")}
+      <td colspan="4" title="Quantidade de instrutores disponíveis em cada dia" class="sticky left-0 z-10 bg-slate-50 px-2 py-1.5 font-medium text-slate-600 text-xs whitespace-nowrap overflow-hidden text-ellipsis">📌 Disponíveis/dia</td>
+      ${dias.map((d) => { const qtd = subtotaisDisp[formatarData(d)]; return `<td class="p-0.5 text-center"><span class="inline-flex items-center justify-center w-full h-7 rounded text-[11px] font-semibold ${corSubtotalDisponiveisDispo(qtd)}">${qtd}</span></td>`; }).join("")}
     </tr>
     <tr>
-      <td colspan="4" title="Quantidade de instrutores agendados em cada dia" class="sticky left-0 z-10 bg-slate-50 px-2 py-1.5 font-medium text-slate-600 text-xs whitespace-nowrap overflow-hidden text-ellipsis" style="width:${DISPO_LARG_STICKY_TOTAL}px;min-width:${DISPO_LARG_STICKY_TOTAL}px">📘 Agendados/dia</td>
-      ${dias.map((d) => { const qtd = subtotaisAgend[formatarData(d)]; return `<td class="p-0.5 text-center"><span class="inline-flex items-center justify-center w-full h-6 rounded text-[11px] font-semibold bg-blue-50 text-blue-700">${qtd}</span></td>`; }).join("")}
+      <td colspan="4" title="Quantidade de instrutores agendados em cada dia" class="sticky left-0 z-10 bg-slate-50 px-2 py-1.5 font-medium text-slate-600 text-xs whitespace-nowrap overflow-hidden text-ellipsis">📘 Agendados/dia</td>
+      ${dias.map((d) => { const qtd = subtotaisAgend[formatarData(d)]; return `<td class="p-0.5 text-center"><span class="inline-flex items-center justify-center w-full h-7 rounded text-[11px] font-semibold bg-blue-50 text-blue-700">${qtd}</span></td>`; }).join("")}
     </tr>`;
 }
 
 $("dispo-mes-select").addEventListener("change", (e) => {
   dispoMes = new Date(dispoMes.getFullYear(), Number(e.target.value), 1);
-  renderizarDisponibilidadeInstrutores();
+  dispoMesMudou();
 });
 $("dispo-ano-select").addEventListener("change", (e) => {
   dispoMes = new Date(Number(e.target.value), dispoMes.getMonth(), 1);
-  preencherSelectsMesDispo();
-  renderizarDisponibilidadeInstrutores();
+  dispoMesMudou();
 });
 $("dispo-mes-anterior").addEventListener("click", () => {
   dispoMes = new Date(dispoMes.getFullYear(), dispoMes.getMonth() - 1, 1);
-  preencherSelectsMesDispo();
-  renderizarDisponibilidadeInstrutores();
+  dispoMesMudou();
 });
 $("dispo-mes-proximo").addEventListener("click", () => {
   dispoMes = new Date(dispoMes.getFullYear(), dispoMes.getMonth() + 1, 1);
-  preencherSelectsMesDispo();
-  renderizarDisponibilidadeInstrutores();
+  dispoMesMudou();
 });
 $("dispo-centro-select").addEventListener("change", renderizarDisponibilidadeInstrutores);
 $("dispo-status-select").addEventListener("change", renderizarDisponibilidadeInstrutores);
+$("dispo-exibir-select").addEventListener("change", renderizarDisponibilidadeInstrutores);
+$("dispo-criterio-select").addEventListener("change", renderizarDisponibilidadeInstrutores);
+$("dispo-dias-todos").addEventListener("click", () => { dispoTodosDiasMarcados(); renderizarDisponibilidadeInstrutores(); });
+$("dispo-dias-nenhum").addEventListener("click", () => { dispoDiasMarcados = new Set(); renderizarDisponibilidadeInstrutores(); });
+$("dispo-dias-box").addEventListener("change", (e) => {
+  const n = Number(e.target?.dataset?.dispoDia);
+  if (!n) return;
+  if (!dispoDiasMarcados) dispoTodosDiasMarcados();
+  if (e.target.checked) dispoDiasMarcados.add(n); else dispoDiasMarcados.delete(n);
+  renderizarDisponibilidadeInstrutores();
+});
 $("dispo-atualizar").addEventListener("click", carregarDisponibilidadeInstrutoresInit);
 
 // ===========================================================
