@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.05 · 07/12/2026";
+const APP_VERSAO = "Prod 2.06 · 10/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -434,7 +434,7 @@ let turmaFiltroDataDe = "";
 let turmaFiltroDataAte = "";
 const FORMATOS_TEORIA = ["CT", "InCompany", "EAD", "EAD Síncrono", "Móvel"];
 const FORMATOS_PRATICA = ["CT", "InCompany", "Móvel"];
-const AGENDA_STATUS = ["A agendar", "Agendado", "Aguardando confirmação", "Não aplicável"];
+const AGENDA_STATUS = ["A agendar", "Agendado", "Aguardando confirmação", "Não aplicável", "Em programação"];
 const ORCAMENTO_STATUS = ["Aberto", "Aprovado", "Aprovado e Agendado", "Aprovado e Confirmado", "Aberto e Pré-Agendado", "Aberto e Pré-Confirmado", "Recusado", "Concluído"];
 
 const AREAS = ["Geral", "Cadastros Básicos", "Comercial", "Compras", "Logística", "Operações", "Financeiro"];
@@ -471,6 +471,7 @@ const MODULOS = [
   { id: "turmas_abertas", label: "Turmas Abertas", icone: "🎟️", grupo: "Logística" },
   { id: "consulta_agenda", label: "Consulta de Agenda", icone: "🔎", grupo: "Logística" },
   { id: "disponibilidade_instrutores", label: "Disponibilidade dos Instrutores", icone: "📊", grupo: "Logística" },
+  { id: "programacao_instrutores", label: "Programação de Instrutores", icone: "🧑‍🏫", grupo: "Logística" },
   { id: "turmas", label: "Turmas por Orçamento", icone: "🎓", grupo: "Logística" },
   // Operações
   { id: "atividades", label: "Atividades", icone: "📋", grupo: "Operações" },
@@ -1391,7 +1392,7 @@ function irParaModulo(id) {
   // Agendamento de Turmas usa a tela inteira (sem o limite de largura das demais telas)
   const mainAdmin = document.querySelector("#tela-admin main");
   if (mainAdmin) {
-    const larga = id === "agendamento_turmas" || id === "consulta_agenda" || id === "disponibilidade_instrutores";
+    const larga = id === "agendamento_turmas" || id === "consulta_agenda" || id === "disponibilidade_instrutores" || id === "programacao_instrutores";
     mainAdmin.classList.toggle("max-w-6xl", !larga);
     mainAdmin.classList.toggle("max-w-none", larga);
     mainAdmin.classList.toggle("py-8", !larga);
@@ -1450,6 +1451,9 @@ function irParaModulo(id) {
     $("admin-descricao-pagina").textContent = "Consulte a disponibilidade dos instrutores mês a mês, por centro de treinamento.";
     $("secao-disponibilidade-instrutores").classList.remove("hidden");
     carregarDisponibilidadeInstrutoresInit();
+  } else if (id === "programacao_instrutores") {
+    $("secao-programacao-instrutores").classList.remove("hidden");
+    carregarProgramacaoInstrutoresInit();
   } else if (id === "documentos_turmas") {
     $("secao-documentos-turmas").classList.remove("hidden");
     carregarDocumentosTurmasInit();
@@ -8193,7 +8197,7 @@ function renderizarDockTurmas(msgVazio) {
   const pagina = lista.slice((orcTurmasPagina - 1) * ORC_TURMAS_TAMANHO_PAGINA, orcTurmasPagina * ORC_TURMAS_TAMANHO_PAGINA);
 
   const corTipoDia = { "Teoria": "bg-blue-50 text-blue-700", "Prática": "bg-amber-50 text-amber-700", "Teoria com Prática": "bg-purple-50 text-purple-700" };
-  const corAgend = { "Agendado": "bg-emerald-50 text-emerald-700", "Aguardando confirmação": "bg-amber-50 text-amber-700" };
+  const corAgend = { "Agendado": "bg-emerald-50 text-emerald-700", "Aguardando confirmação": "bg-amber-50 text-amber-700", "Em programação": "bg-violet-50 text-violet-700" };
   const opcoesInstrutor = (val) => `<option value="">—</option>` + orcTurmasRef.instrutores.map((i) => `<option value="${i.id}" ${i.id === val ? "selected" : ""}>${escH(i.nome)}</option>`).join("");
   const opcoesTransporte = (val) => `<option value="">—</option>` + orcTurmasRef.transportadoras.map((e) => `<option value="${e.id}" ${e.id === val ? "selected" : ""}>${escH(e.nome)}</option>`).join("");
   const campoCls = "w-full text-xs rounded-md border border-slate-300 px-2 py-1";
@@ -11789,6 +11793,7 @@ const AGEND_STATUS_COR = {
 const AGENDA_ITEM_COR = {
   "A agendar": "text-slate-400",
   "Aguardando confirmação": "text-amber-600",
+  "Em programação": "text-violet-600 font-medium",
   Agendado: "text-teal-700",
   "Não aplicável": "text-slate-300",
 };
@@ -12602,9 +12607,11 @@ async function carregarListaConfirmacaoCt(forcar = true) {
     cctLista = [];
     cctPendentesTotal = 0;
     $("cct-resumo").textContent = "";
+    progQuadroExterno("cct-prog-quadro", null, cctMes);
     renderizarCalendarioCt();
     return;
   }
+  progQuadroExterno("cct-prog-quadro", centroId, cctMes);
   const [ini, fim] = limitesDoMes(cctMes);
   const { data, error } = await supabase
     .from("turmas")
@@ -13637,6 +13644,7 @@ async function carregarAgendaCentros(forcar = true) {
 
   accTurmasDoMes = (data || []).sort(compararIdentificacaoTurma);
   renderizarAgendaCentros();
+  progQuadroExterno("acc-prog-quadro", centroId, accMes);
 }
 
 // Agrupa as turmas do mês por data (chave "AAAA-MM-DD").
@@ -19532,5 +19540,454 @@ $("i3-raiz").addEventListener("click", (ev) => {
   else if (b.id === "i3-btn-novo") i3Iniciar();
 });
 $("i3-raiz").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.id === "i3-numero") { ev.preventDefault(); i3Consultar(); } });
+
+// =====================================================================
+// LOGÍSTICA: PROGRAMAÇÃO DE INSTRUTORES (v2.06)
+// Monta, antes do mês começar, quem dá aula em cada turma. As escolhas ficam
+// "Em programação" (rascunho, o instrutor não é avisado e a agenda dele não
+// muda). Só ao concluir a programação do mês (por Centro de Treinamento) os
+// avisos de confirmação são enviados.
+// =====================================================================
+let progMesSel = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
+let progCentrosRef = [];
+let progLista = [];
+let progOrcLista = [];
+let progTurmaId = null;
+let progStatusAtual = null;
+let progCandCache = {};
+let progSlotAberto = null;
+let progFiltroAptos = true;
+let progFiltroCentro = false;
+let progTotalAtivos = null;
+let progOcupado = false;
+
+const progPodeAlterar = () => podeFazer("programacao_instrutores", "alterar");
+const progDia = (s) => { const p = String(s || "").slice(0, 10).split("-"); return p.length === 3 ? `${p[2]}/${p[1]}` : ""; };
+const progDiaAno = (s) => { const p = String(s || "").slice(0, 10).split("-"); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : ""; };
+const progSemana = (s) => ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(String(s).slice(0, 10) + "T00:00:00").getDay()];
+const progErroTxt = (e) => String((e && e.message) || e || "Erro desconhecido").replace(/^(MES_CONCLUIDO|CONFLITO|BLOQUEIO):\s*/, "");
+const progMesNum = () => progMesSel.getMonth() + 1;
+const progAnoNum = () => progMesSel.getFullYear();
+const progCtId = () => $("prog-centro-select").value || null;
+const progNomeMes = (d) => `${nomesMeses[d.getMonth()]}/${d.getFullYear()}`;
+const progMesRotulo = (dataIso) => { const p = String(dataIso).slice(0, 10).split("-"); return `${nomesMeses[Number(p[1]) - 1]}/${p[0]}`; };
+
+const PROG_FLAG_SVG = '<svg class="w-4 h-4 inline-block" viewBox="0 0 24 24" fill="#16a34a"><path d="M5 3v18h2v-7h11l-2-4 2-4H7V3z"/></svg>';
+
+function progPreencherSelects() {
+  $("prog-mes-select").innerHTML = nomesMeses.map((m, i) => `<option value="${i}">${m}</option>`).join("");
+  $("prog-mes-select").value = String(progMesSel.getMonth());
+  const anoAtual = new Date().getFullYear();
+  const anos = new Set();
+  for (let a = anoAtual - 1; a <= anoAtual + 3; a++) anos.add(a);
+  anos.add(progMesSel.getFullYear());
+  $("prog-ano-select").innerHTML = [...anos].sort((a, b) => a - b).map((a) => `<option value="${a}">${a}</option>`).join("");
+  $("prog-ano-select").value = String(progMesSel.getFullYear());
+}
+
+async function carregarProgramacaoInstrutoresInit() {
+  $("admin-descricao-pagina").textContent = "Escolha, antes do mês começar, os instrutores de cada turma. Os avisos só são enviados quando você concluir a programação do mês.";
+  progPreencherSelects();
+  const { data: centros } = await supabase.from("centros_treinamento").select("id, nome, status").eq("status", "Ativo").order("nome");
+  progCentrosRef = centros || [];
+  const sel = $("prog-centro-select");
+  const anterior = sel.value;
+  sel.innerHTML = progCentrosRef.map((c) => `<option value="${c.id}">${escH(c.nome)}</option>`).join("");
+  sel.value = progCentrosRef.some((c) => c.id === anterior) ? anterior : (progCentrosRef[0] ? progCentrosRef[0].id : "");
+  if (progTotalAtivos === null) {
+    const r = await supabase.from("instrutores").select("id", { count: "exact", head: true }).eq("status", "Ativo");
+    progTotalAtivos = r && !r.error && typeof r.count === "number" ? r.count : -1;
+  }
+  progMostrarVista(1);
+  await progCarregarMes();
+}
+
+function progMostrarVista(n) {
+  ["prog-v1", "prog-v2", "prog-v3"].forEach((id, i) => $(id).classList.toggle("hidden", i + 1 !== n));
+}
+
+async function progCarregarMes(silencioso) {
+  const ct = progCtId();
+  if (!ct) { progLista = []; progRenderLista(); $("prog-quadro").innerHTML = ""; return; }
+  if (!silencioso) $("prog-resumo").textContent = "Carregando…";
+  const [rl, rs] = await Promise.all([
+    supabase.rpc("prog_turmas", { p_ct: ct, p_mes: progMesNum(), p_ano: progAnoNum(), p_orcamento: null }),
+    supabase.rpc("prog_status", { p_ct: ct, p_mes: progMesNum(), p_ano: progAnoNum() }),
+  ]);
+  if (rl.error) { $("prog-resumo").textContent = `Não foi possível carregar: ${progErroTxt(rl.error)}`; progLista = []; progRenderLista(); return; }
+  progLista = rl.data || [];
+  progStatusAtual = rs.error ? null : rs.data;
+  $("prog-resumo").textContent = `${progLista.length} turma(s) no mês`;
+  $("prog-quadro").innerHTML = progQuadroHtml(progStatusAtual);
+  const concluida = !!(progStatusAtual && progStatusAtual.concluida);
+  $("prog-btn-concluir").classList.toggle("hidden", concluida || !progPodeAlterar());
+  progRenderLista();
+}
+
+// Quadro de situação (também usado nas telas Agenda por Centro e Confirmação do CT)
+function progQuadroHtml(st) {
+  if (!st) return "";
+  const num = (n) => `<b>${n}</b>`;
+  const base = `${num(st.aguardando)} vaga(s) de instrutor aguardando confirmação · ${num(st.agendadas)} agendada(s)`;
+  if (st.concluida) {
+    return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"><span class="font-semibold">Programação concluída${st.concluida_em ? " em " + progDiaAno(st.concluida_em) : ""}</span><span>${base}</span></div>`;
+  }
+  if (st.novos + st.trocas > 0) {
+    return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-slate-700"><span class="font-semibold text-violet-700">Programação pendente:</span><span>${num(st.turmas_alteradas)} turma(s) com alteração · ${num(st.novos)} instrutor(es) novo(s) · ${num(st.trocas)} troca(s) pendente(s) · ${base}</span></div>`;
+  }
+  return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700"><span class="font-semibold text-slate-600">Programação sem pendências</span><span>${base}</span></div>`;
+}
+
+async function progQuadroExterno(elId, ctId, dataMes) {
+  const el = $(elId);
+  if (!el) return;
+  if (!ctId || ctId === "TODOS") { el.innerHTML = ""; el.classList.add("hidden"); return; }
+  const { data, error } = await supabase.rpc("prog_status", { p_ct: ctId, p_mes: dataMes.getMonth() + 1, p_ano: dataMes.getFullYear() });
+  if (error || !data) { el.innerHTML = ""; el.classList.add("hidden"); return; }
+  el.innerHTML = progQuadroHtml(data);
+  el.classList.remove("hidden");
+}
+
+// ---------- chips ----------
+function progChipAtual(s) {
+  const cls = s.agenda === "Agendado" ? "bg-blue-100 text-blue-700" : "bg-amber-100 text-amber-800";
+  const rot = s.agenda === "Agendado" ? "Agendado" : "Aguardando";
+  return { cls, rot };
+}
+function progChipsLinha(slots) {
+  const partes = [];
+  (slots || []).forEach((s) => {
+    if (s.instrutor_id && s.agenda === "Em programação") {
+      partes.push(`<div><span class="inline-block rounded-full px-2 py-0.5 border border-dashed border-violet-500 bg-violet-50 text-violet-700 text-xs font-semibold">${escH(s.nome)} · Em programação</span></div>`);
+    } else if (s.instrutor_id && (s.agenda === "Agendado" || s.agenda === "Aguardando confirmação")) {
+      const c = progChipAtual(s);
+      if (s.troca) {
+        const novo = s.troca.novo_id ? `<span class="inline-block rounded-full px-2 py-0.5 border border-dashed border-violet-500 bg-violet-50 text-violet-700 text-xs font-semibold">${escH(s.troca.novo_nome)} · Em programação</span>` : `<span class="text-xs text-violet-700 font-semibold">sai da turma</span>`;
+        partes.push(`<div><span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold line-through opacity-70 ${c.cls}">${escH(s.nome)}</span> <span class="text-slate-400 font-bold">→</span> ${novo}</div>`);
+      } else {
+        partes.push(`<div><span class="inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${c.cls}">${escH(s.nome)} · ${c.rot}</span></div>`);
+      }
+    } else if (s.instrutor_id) {
+      partes.push(`<div><span class="inline-block rounded-full px-2 py-0.5 bg-slate-100 text-slate-600 text-xs font-semibold">${escH(s.nome)} · não avisado</span></div>`);
+    }
+  });
+  return partes.join("") || `<span class="inline-block rounded-full px-2 py-0.5 bg-slate-100 text-slate-400 text-xs">sem instrutor</span>`;
+}
+
+// ---------- vista 1: lista do mês ----------
+function progRenderLista() {
+  const tb = $("prog-lista");
+  if (!progLista.length) {
+    tb.innerHTML = `<tr><td colspan="6" class="px-3 py-8 text-center text-sm text-slate-500">Nenhuma turma com data neste mês para o Centro de Treinamento escolhido.</td></tr>`;
+    return;
+  }
+  let ult = "";
+  let h = "";
+  progLista.forEach((t) => {
+    const di = String(t.data_inicio).slice(0, 10);
+    if (di !== ult) {
+      h += `<tr class="bg-slate-50"><td colspan="6" class="px-3 py-1.5 text-xs font-semibold text-slate-500">${progDiaAno(di)} · ${progSemana(di)}</td></tr>`;
+      ult = di;
+    }
+    const mais = t.n_orcamento > 0 ? `<div class="text-[11px] text-slate-500">+${t.n_orcamento} turma(s) deste orçamento no mês e adiante</div>` : "";
+    const ate = t.data_fim && String(t.data_fim).slice(0, 10) !== di ? `<div class="text-[11px] text-slate-500">até ${progDia(t.data_fim)}</div>` : "";
+    h += `<tr class="border-b border-slate-100 hover:bg-amber-50/40 cursor-pointer" data-turma="${t.id}">
+      <td class="px-3 py-2 align-top"><span class="font-bold text-blue-700 underline decoration-dotted">${progDia(di)}</span>${ate}</td>
+      <td class="px-3 py-2 align-top">${escH(t.orcamento_numero || "—")}${mais}</td>
+      <td class="px-3 py-2 align-top">${escH(t.empresa || "—")}</td>
+      <td class="px-3 py-2 align-top">${escH(t.tipo || "—")}</td>
+      <td class="px-3 py-2 align-top">${escH(t.identificacao || "—")}</td>
+      <td class="px-3 py-2 align-top space-y-1">${progChipsLinha(t.slots)}</td></tr>`;
+  });
+  tb.innerHTML = h;
+}
+
+// ---------- vista 2: escolha dos instrutores ----------
+async function progAbrirTurma(turmaId) {
+  const t = progLista.find((x) => x.id === turmaId) || progOrcLista.find((x) => x.id === turmaId);
+  if (!t) return;
+  progTurmaId = turmaId;
+  progSlotAberto = null;
+  progCandCache = {};
+  const r = await supabase.rpc("prog_turmas", { p_ct: progCtId(), p_mes: progMesNum(), p_ano: progAnoNum(), p_orcamento: t.orcamento_id });
+  if (r.error) { alert(`Não foi possível carregar as turmas do orçamento: ${progErroTxt(r.error)}`); return; }
+  progOrcLista = r.data || [];
+  progMostrarVista(2);
+  progRenderEscolha();
+}
+
+function progTurmaAtual() { return progOrcLista.find((x) => x.id === progTurmaId) || null; }
+
+function progRenderNav() {
+  const t = progTurmaAtual();
+  if (!t) return;
+  let h = `<div class="px-3 py-2.5 border-b border-slate-200 bg-slate-50"><div class="text-sm font-semibold text-slate-800">Orçamento ${escH(t.orcamento_numero || "—")}</div><div class="text-xs text-slate-500">${escH(t.empresa || "—")} · ${progOrcLista.length} turma(s)</div></div>`;
+  let mes = "";
+  progOrcLista.forEach((x) => {
+    const m = String(x.data_inicio).slice(0, 7);
+    if (m !== mes) {
+      mes = m;
+      h += `<div class="px-3 py-1.5 text-[10px] uppercase tracking-wide text-slate-500 bg-slate-100">${progMesRotulo(x.data_inicio)} · ${x.mes_ref === "selecionado" ? "mês selecionado" : "mês futuro"}</div>`;
+    }
+    const prog = (x.slots || []).some((s) => s.agenda === "Em programação" || s.troca);
+    h += `<div class="px-3 py-2 border-b border-slate-100 cursor-pointer hover:bg-amber-50 text-xs ${x.id === progTurmaId ? "bg-amber-50 border-l-4 border-l-amber-500" : ""}" data-nav="${x.id}">
+      <span class="font-semibold text-slate-800">${progDia(x.data_inicio)}</span> · ${escH(x.identificacao || "—")}${prog ? ' <span class="ml-1 inline-block rounded-full px-1.5 border border-dashed border-violet-500 bg-violet-50 text-violet-700 text-[10px] font-semibold">programando</span>' : ""}
+      <div class="text-slate-500">${escH(x.tipo || "—")}</div></div>`;
+  });
+  $("prog-nav").innerHTML = h;
+}
+
+function progAvisoDia(t) {
+  const msgs = [];
+  (t.slots || []).forEach((s) => {
+    if (!s.troca || !s.instrutor_id) return;
+    const outra = [...progLista, ...progOrcLista].find((o) => o.id !== t.id && o.data_inicio <= (t.data_fim || t.data_inicio) && (o.data_fim || o.data_inicio) >= t.data_inicio
+      && (o.slots || []).some((z) => (z.instrutor_id === s.instrutor_id && z.agenda === "Em programação") || (z.troca && z.troca.novo_id === s.instrutor_id)));
+    if (outra) msgs.push(`<b>${escH(s.nome)}</b> sai desta turma e entra em ${escH(outra.empresa || "outra empresa")} no mesmo dia: ao concluir, ele recebe um aviso único de <i>treinamento mantido, com troca de empresa</i>.`);
+  });
+  return msgs.map((m) => `<div class="mt-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-800">${m}</div>`).join("");
+}
+
+function progRenderEscolha() {
+  const t = progTurmaAtual();
+  if (!t) return;
+  progRenderNav();
+  const i = progOrcLista.findIndex((x) => x.id === t.id);
+  const ate = t.data_fim && String(t.data_fim).slice(0, 10) !== String(t.data_inicio).slice(0, 10) ? ` a ${progDia(t.data_fim)}` : "";
+  $("prog-cab").innerHTML = `
+    <span class="text-lg font-bold text-slate-800">${progDiaAno(t.data_inicio)} (${progSemana(t.data_inicio)})${ate}</span>
+    <span class="text-sm text-slate-600">Orçamento <b>${escH(t.orcamento_numero || "—")}</b> · ${escH(t.empresa || "—")}</span>
+    <span class="text-sm text-slate-600">${escH(t.tipo || "—")} · ${escH(t.identificacao || "—")}</span>
+    <span class="flex-1"></span>
+    <button type="button" id="prog-btn-ant" class="text-xs font-medium border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40" ${i <= 0 ? "disabled" : ""}>‹ Turma anterior</button>
+    <button type="button" id="prog-btn-prox" class="text-xs font-medium border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40" ${i >= progOrcLista.length - 1 ? "disabled" : ""}>Próxima turma ›</button>
+    <button type="button" id="prog-btn-lista" class="text-xs font-medium border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50">Lista do mês</button>`;
+  $("prog-aviso-dia").innerHTML = progAvisoDia(t) + (t.editavel ? "" : `<div class="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">A programação deste mês já foi concluída. Para trocar instrutor, use o Agendamento de Turmas.</div>`);
+  $("prog-slots").innerHTML = (t.slots || []).map((s) => progSlotHtml(t, s)).join("");
+  if (progSlotAberto) progCarregarDrop(t, progSlotAberto);
+}
+
+function progSlotHtml(t, s) {
+  const pode = t.editavel && progPodeAlterar();
+  let corpo = "";
+  const btnX = (rot) => pode ? `<button type="button" class="text-xs text-rose-600 hover:underline" data-prog-acao="limpar" data-pos="${s.pos}">✕ ${rot}</button>` : "";
+  if (s.instrutor_id && s.agenda === "Em programação") {
+    corpo = `<span class="inline-flex items-center rounded-lg px-3 py-1.5 font-semibold border border-dashed border-violet-500 bg-violet-50 text-violet-700">${escH(s.nome)} · em programação</span>${btnX("tirar")}`;
+    if (pode) corpo += `<button type="button" class="text-xs font-medium border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-prog-acao="abrir" data-pos="${s.pos}">Trocar</button>`;
+  } else if (s.instrutor_id && (s.agenda === "Agendado" || s.agenda === "Aguardando confirmação")) {
+    const c = progChipAtual(s);
+    if (s.troca) {
+      const novo = s.troca.novo_id ? `<span class="inline-flex items-center rounded-lg px-3 py-1.5 font-semibold border border-dashed border-violet-500 bg-violet-50 text-violet-700">${escH(s.troca.novo_nome)} · em programação</span>` : `<span class="text-sm font-semibold text-violet-700">sai da turma</span>`;
+      corpo = `<span class="inline-flex items-center rounded-lg px-3 py-1.5 font-semibold line-through opacity-70 ${c.cls}">${escH(s.nome)}</span><span class="text-slate-400 font-bold">→</span>${novo}${btnX("desfazer troca")}`;
+    } else {
+      corpo = `<span class="inline-flex items-center rounded-lg px-3 py-1.5 font-semibold ${c.cls}">${escH(s.nome)} · ${s.agenda === "Agendado" ? "agendado" : "aguardando confirmação"}</span>`;
+      if (pode) corpo += `<button type="button" class="text-xs font-medium border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-prog-acao="abrir" data-pos="${s.pos}">Trocar instrutor</button>`;
+    }
+  } else if (s.instrutor_id) {
+    corpo = `<span class="inline-flex items-center rounded-lg px-3 py-1.5 font-semibold bg-slate-100 text-slate-600">${escH(s.nome)} · atribuído, não avisado</span>`;
+    if (pode) corpo += `<button type="button" class="text-xs font-medium border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-prog-acao="abrir" data-pos="${s.pos}">Trocar instrutor</button>`;
+  } else if (pode) {
+    corpo = `<button type="button" class="text-sm font-medium border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-prog-acao="abrir" data-pos="${s.pos}">＋ Escolher instrutor</button>`;
+  } else {
+    corpo = `<span class="text-sm text-slate-400">sem instrutor</span>`;
+  }
+  const drop = progSlotAberto === s.pos ? `<div id="prog-drop-${s.pos}" class="mt-2"></div>` : "";
+  return `<div class="bg-white border border-slate-200 rounded-xl p-3 mb-3"><div class="text-[11px] uppercase tracking-wide text-slate-500 mb-1.5">Instrutor ${s.pos}</div><div class="flex flex-wrap items-center gap-3">${corpo}</div>${drop}</div>`;
+}
+
+async function progCarregarDrop(t, pos) {
+  const el = $(`prog-drop-${pos}`);
+  if (!el) return;
+  if (!progCandCache[t.id]) {
+    el.innerHTML = `<div class="rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm text-slate-500">Buscando instrutores disponíveis nos dias da turma…</div>`;
+    const r = await supabase.rpc("prog_candidatos", { p_turma: t.id, p_mes: progMesNum(), p_ano: progAnoNum() });
+    if (r.error) { el.innerHTML = `<div class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">${escH(progErroTxt(r.error))}</div>`; return; }
+    progCandCache[t.id] = r.data || [];
+  }
+  if (progSlotAberto !== pos || progTurmaId !== t.id) return;
+  const el2 = $(`prog-drop-${pos}`);
+  if (el2) el2.innerHTML = progDropHtml(t, pos);
+}
+
+function progDropHtml(t, pos) {
+  const cand = progCandCache[t.id] || [];
+  const usados = new Set();
+  (t.slots || []).forEach((s) => {
+    if (s.instrutor_id) usados.add(s.instrutor_id);
+    if (s.troca && s.troca.novo_id) usados.add(s.troca.novo_id);
+  });
+  let lista = cand.filter((c) => !usados.has(c.instrutor_id));
+  const antesFiltro = lista.length;
+  if (progFiltroAptos) lista = lista.filter((c) => c.apto);
+  if (progFiltroCentro) lista = lista.filter((c) => c.do_centro);
+  lista.sort((a, b) => a.ordem - b.ordem || String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  const cab = ["", "Com estrela e bandeira", "Com bandeira verde", "Demais disponíveis"];
+  let h = `<div class="rounded-lg border border-slate-300 bg-white shadow-md">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 border-b border-slate-100 text-xs text-slate-600">
+      <label class="inline-flex items-center gap-1.5"><input type="checkbox" id="prog-f-aptos" ${progFiltroAptos ? "checked" : ""}> Somente aptos para este treinamento</label>
+      <label class="inline-flex items-center gap-1.5"><input type="checkbox" id="prog-f-centro" ${progFiltroCentro ? "checked" : ""}> Somente do centro desta turma</label>
+    </div><div class="max-h-[280px] overflow-y-auto">`;
+  let g = 0;
+  lista.forEach((c) => {
+    if (c.ordem !== g) { g = c.ordem; h += `<div class="px-3 py-1 text-[10px] uppercase tracking-wide text-slate-500 bg-slate-50">${cab[g]}</div>`; }
+    h += `<div class="flex items-center gap-2 px-3 py-1.5 border-b border-slate-100 cursor-pointer hover:bg-amber-50" data-prog-escolher="${c.instrutor_id}">
+      <span class="w-5 text-center text-yellow-500 text-base">${c.estrela ? "★" : ""}</span><span class="w-5">${c.bandeira ? PROG_FLAG_SVG : ""}</span><span class="flex-1 text-sm font-medium text-slate-800">${escH(c.nome)}</span></div>`;
+  });
+  if (!lista.length) h += `<div class="px-3 py-3 text-sm text-slate-500">Nenhum instrutor disponível com os filtros atuais.</div>`;
+  h += `</div>`;
+  const total = progTotalAtivos;
+  let nota = "";
+  if (total > 0) nota = `${Math.max(0, total - lista.length)} de ${total} instrutor(es) ativo(s) não aparecem: indisponíveis em algum dia da turma, bloqueados ou já alocados no mesmo dia em outra turma`;
+  const filtrados = antesFiltro - lista.length;
+  if (filtrados > 0) nota += `${nota ? "; " : ""}${filtrados} ocultado(s) pelos filtros acima`;
+  if (nota) h += `<div class="px-3 py-2 text-[11px] text-slate-500 border-t border-slate-100">${nota}.</div>`;
+  return h + `</div>`;
+}
+
+async function progEscolher(pos, instrutorId) {
+  if (progOcupado) return;
+  const t = progTurmaAtual();
+  if (!t) return;
+  progOcupado = true;
+  const { error } = await supabase.rpc("prog_escolher", { p_turma: t.id, p_posicao: pos, p_instrutor: instrutorId || null });
+  progOcupado = false;
+  if (error) { alert(progErroTxt(error)); return; }
+  progSlotAberto = null;
+  await progRecarregarDados();
+}
+
+async function progRecarregarDados() {
+  const t = progTurmaAtual();
+  progCandCache = {};
+  const ct = progCtId();
+  const reqs = [supabase.rpc("prog_turmas", { p_ct: ct, p_mes: progMesNum(), p_ano: progAnoNum(), p_orcamento: null }),
+                supabase.rpc("prog_status", { p_ct: ct, p_mes: progMesNum(), p_ano: progAnoNum() })];
+  if (t) reqs.push(supabase.rpc("prog_turmas", { p_ct: ct, p_mes: progMesNum(), p_ano: progAnoNum(), p_orcamento: t.orcamento_id }));
+  const [rl, rs, ro] = await Promise.all(reqs);
+  if (!rl.error) progLista = rl.data || [];
+  if (!rs.error) { progStatusAtual = rs.data; $("prog-quadro").innerHTML = progQuadroHtml(progStatusAtual); }
+  if (ro && !ro.error) progOrcLista = ro.data || [];
+  progRenderLista();
+  if (!$("prog-v2").classList.contains("hidden")) progRenderEscolha();
+}
+
+function progIrParaTurma(delta) {
+  const i = progOrcLista.findIndex((x) => x.id === progTurmaId);
+  const n = progOrcLista[i + delta];
+  if (!n) return;
+  progTurmaId = n.id;
+  progSlotAberto = null;
+  progRenderEscolha();
+}
+
+// ---------- vista 3: concluir ----------
+function progResumoConclusao() {
+  const novos = [], trocas = [];
+  progLista.forEach((t) => (t.slots || []).forEach((s) => {
+    if (s.instrutor_id && s.agenda === "Em programação") novos.push({ t, s });
+    if (s.troca) trocas.push({ t, s });
+  }));
+  return { novos, trocas };
+}
+function progAbrirConcluir() {
+  const { novos, trocas } = progResumoConclusao();
+  const ctNome = (progCentrosRef.find((c) => c.id === progCtId()) || {}).nome || "";
+  $("prog-v3-titulo").textContent = `Concluir programação — ${progNomeMes(progMesSel)} · ${ctNome}`;
+  $("prog-v3-erro").classList.add("hidden");
+  const linhaNovo = ({ t, s }) => `<div class="text-sm text-slate-700 my-0.5">${progDia(t.data_inicio)} · ${escH(t.empresa || "—")} (${escH(t.identificacao || "—")}) → <b>${escH(s.nome)}</b></div>`;
+  const linhaTroca = ({ t, s }) => {
+    const outra = progLista.find((o) => o.id !== t.id && o.data_inicio <= (t.data_fim || t.data_inicio) && (o.data_fim || o.data_inicio) >= t.data_inicio
+      && (o.slots || []).some((z) => (z.instrutor_id === s.instrutor_id && z.agenda === "Em programação") || (z.troca && z.troca.novo_id === s.instrutor_id)));
+    const quem = s.troca.novo_id ? `entra <b>${escH(s.troca.novo_nome)}</b>` : "a vaga fica vazia";
+    const txt = outra
+      ? `<b>${escH(s.nome)}</b> sai e vai para ${escH(outra.empresa || "—")} no mesmo dia (aviso único: treinamento mantido, com troca de empresa); ${quem}.`
+      : `<b>${escH(s.nome)}</b> sai (recebe aviso de cancelamento); ${quem}.`;
+    return `<div class="text-sm text-slate-700 my-0.5">${progDia(t.data_inicio)} · ${escH(t.empresa || "—")} (${escH(t.identificacao || "—")}): ${txt}</div>`;
+  };
+  $("prog-v3-corpo").innerHTML = `
+    <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 mb-3">Ao concluir, o sistema confere se algum instrutor ficou com dois treinamentos no mesmo dia e, se ficou, recusa tudo e mostra quais são.</div>
+    <h4 class="text-sm font-semibold text-slate-800 mt-3">Instrutores novos que receberão convite de confirmação (${novos.length})</h4>
+    ${novos.map(linhaNovo).join("") || '<div class="text-sm text-slate-500">Nenhum.</div>'}
+    <h4 class="text-sm font-semibold text-slate-800 mt-4">Trocas em turmas já avisadas (${trocas.length})</h4>
+    ${trocas.map(linhaTroca).join("") || '<div class="text-sm text-slate-500">Nenhuma.</div>'}
+    <div class="mt-4 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-800">Alterações em turmas de meses futuros ficam guardadas e só são enviadas quando a programação desses meses for concluída. O Centro de Treinamento não é alterado nem avisado por esta conclusão: a confirmação do CT continua sendo feita pelas rotinas atuais.</div>`;
+  progMostrarVista(3);
+}
+async function progConfirmarConclusao() {
+  const btn = $("prog-v3-confirmar");
+  const ctNome = (progCentrosRef.find((c) => c.id === progCtId()) || {}).nome || "";
+  if (!confirm(`Concluir a programação de ${progNomeMes(progMesSel)} para ${ctNome}?\n\nOs instrutores serão avisados agora. Depois disso a programação deste mês não pode mais ser editada por esta tela.`)) return;
+  btn.disabled = true;
+  const { data, error } = await supabase.rpc("prog_concluir", { p_ct: progCtId(), p_mes: progMesNum(), p_ano: progAnoNum() });
+  btn.disabled = false;
+  if (error) {
+    const el = $("prog-v3-erro");
+    el.textContent = progErroTxt(error);
+    el.classList.remove("hidden");
+    return;
+  }
+  await progCarregarMes(true);
+  progMostrarVista(1);
+  const d = data || {};
+  $("prog-resumo").textContent = `Programação concluída: ${d.convites || 0} convite(s), ${d.cancelamentos || 0} cancelamento(s), ${d.mantidos_troca_empresa || 0} mantido(s) com troca de empresa.`;
+}
+
+// ---------- eventos ----------
+function progMudouMesOuCentro() {
+  progMesSel = new Date(Number($("prog-ano-select").value), Number($("prog-mes-select").value), 1);
+  progMostrarVista(1);
+  progCarregarMes();
+}
+$("prog-mes-select").addEventListener("change", progMudouMesOuCentro);
+$("prog-ano-select").addEventListener("change", progMudouMesOuCentro);
+$("prog-centro-select").addEventListener("change", progMudouMesOuCentro);
+$("prog-mes-anterior").addEventListener("click", () => { progMesSel = new Date(progMesSel.getFullYear(), progMesSel.getMonth() - 1, 1); progPreencherSelects(); progMostrarVista(1); progCarregarMes(); });
+$("prog-mes-proximo").addEventListener("click", () => { progMesSel = new Date(progMesSel.getFullYear(), progMesSel.getMonth() + 1, 1); progPreencherSelects(); progMostrarVista(1); progCarregarMes(); });
+$("prog-atualizar").addEventListener("click", () => { progMostrarVista(1); progCarregarMes(); });
+$("prog-btn-concluir").addEventListener("click", progAbrirConcluir);
+$("prog-v3-voltar").addEventListener("click", () => progMostrarVista(1));
+$("prog-v3-confirmar").addEventListener("click", progConfirmarConclusao);
+$("prog-lista").addEventListener("click", (ev) => {
+  const tr = ev.target.closest("tr[data-turma]");
+  if (tr) progAbrirTurma(tr.dataset.turma);
+});
+$("prog-nav").addEventListener("click", (ev) => {
+  const it = ev.target.closest("[data-nav]");
+  if (!it) return;
+  progTurmaId = it.dataset.nav;
+  progSlotAberto = null;
+  progRenderEscolha();
+});
+$("prog-cab").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.id === "prog-btn-ant") progIrParaTurma(-1);
+  else if (b.id === "prog-btn-prox") progIrParaTurma(1);
+  else if (b.id === "prog-btn-lista") { progMostrarVista(1); await progCarregarMes(true); }
+});
+$("prog-slots").addEventListener("click", (ev) => {
+  const op = ev.target.closest("[data-prog-escolher]");
+  if (op) { if (progSlotAberto) progEscolher(progSlotAberto, op.dataset.progEscolher); return; }
+  const b = ev.target.closest("[data-prog-acao]");
+  if (!b) return;
+  const pos = Number(b.dataset.pos);
+  if (b.dataset.progAcao === "abrir") {
+    progSlotAberto = progSlotAberto === pos ? null : pos;
+    progRenderEscolha();
+  } else if (b.dataset.progAcao === "limpar") {
+    const t = progTurmaAtual();
+    const s = t && (t.slots || []).find((x) => x.pos === pos);
+    // vaga com troca pendente: volta ao instrutor atual; vaga só em programação: fica vazia
+    progEscolher(pos, s && s.troca ? s.instrutor_id : null);
+  }
+});
+$("prog-slots").addEventListener("change", (ev) => {
+  if (ev.target.id === "prog-f-aptos") progFiltroAptos = ev.target.checked;
+  else if (ev.target.id === "prog-f-centro") progFiltroCentro = ev.target.checked;
+  else return;
+  const t = progTurmaAtual();
+  if (t && progSlotAberto) { const el = $(`prog-drop-${progSlotAberto}`); if (el) el.innerHTML = progDropHtml(t, progSlotAberto); }
+});
+
 
 })();
