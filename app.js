@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.06 · 10/12/2026";
+const APP_VERSAO = "Prod 2.07 · 14/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -8950,6 +8950,9 @@ function enderecoTransporteDoOrcamento(linha, emp) {
   return String((linha && linha.endereco_transporte) || (emp && emp.endereco) || "").trim();
 }
 
+// Propostas calculadas com imposto de 24,5% (CBS no lugar de PIS e COFINS) levam esta frase nas observações.
+const FRASE_REFORMA_TRIBUTARIA = "Este orçamento atende a nova reforma tributária com a substituição do PIS e COFINS pelo imposto CBS.";
+
 function montarDadosProposta(linha, calc, agora, numero, versao) {
   const emp = listaEmpresasAtivas.find((e) => e.id === linha.empresa_id) || {};
   const ct = listaCentrosAtivos.find((c) => c.id === linha.centro_treinamento_id) || {};
@@ -8969,7 +8972,7 @@ function montarDadosProposta(linha, calc, agora, numero, versao) {
     contato: { nome: linha.contato_nome || "", telefone: linha.contato_telefone || "", email: linha.contato_email || "" },
     vendedor: { id: linha.vendedor_id || null, nome: ((listaVendedoresOrc.find((v) => v.id === linha.vendedor_id) || {}).nome) || "" },
     observacoes: String(linha.observacoes || "").trim(),
-    observacoes_itens: [observacaoTeoriaEad(linha), ...observacoesDosItensNaoImpressos(itens)].filter(Boolean),
+    observacoes_itens: [observacaoTeoriaEad(linha), ...observacoesDosItensNaoImpressos(itens), Math.abs((Number(calc.imposto) || 0) - 24.5) < 0.001 ? FRASE_REFORMA_TRIBUTARIA : null].filter(Boolean),
     endereco_transporte: orcTemTransporte(itens) ? enderecoTransporteDoOrcamento(linha, emp) : "",
     centro: { id: ct.id || null, nome: ct.nome || "", cidade: ct.cidade || "", endereco: ct.endereco || "", rodape_pagina: ct.texto_rodape_pagina || "", logotipo_esquerdo: ct.logotipo_esquerdo || null, logotipo_direito: ct.logotipo_direito || null },
     treinamento: { id: tipo.id || null, nome: tipo.nome || "", descricao_impressao: tipo.descricao_impressao || "", rodape: tipo.rodape || "" },
