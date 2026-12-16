@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.14 · 17/12/2026";
+const APP_VERSAO = "Prod 2.15 · 17/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -7805,6 +7805,7 @@ function orcRenderDemonstracao(c) {
       ${linha("Subtotal", fmtBRL(c.total), "", fmtBRL(d.total), "")}
       ${c.valorDesc > 0.004 ? linha(`Desconto (${pct(c.desconto)})`, `− ${fmtBRL(c.valorDesc)}`, "", `− ${fmtBRL(d.valorDesc)}`, "") : ""}
       ${c.valorDesc > 0.004 ? linha("Subtotal com desconto", fmtBRL(c.final), "", fmtBRL(d.final), "") : ""}
+      ${c.valorDesc > 0.004 ? linha("Margem final por turma (após desconto)", fmtBRL(c.margemTurma), pct(c.margemPerc), fmtBRL(d.margemTurma), pct(d.final > 0 ? d.margemTurma / (d.final / t) * 100 : 0), true) : ""}
       ${linha("CBS", fmtBRL(c.valorCbs), pct(c.cbsPerc), fmtBRL(0), "—")}
       ${linha("Total", fmtBRL(c.totalCbs), "", fmtBRL(d.final), "", true)}`;
   }
