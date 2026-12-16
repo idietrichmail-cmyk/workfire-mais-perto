@@ -2505,13 +2505,15 @@
         <div class="p-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_330px] items-start">
           <div class="min-w-0">
             <p class="orc-so-pessoa text-xs text-slate-600 bg-sky-50 border border-sky-200 rounded-md px-3 py-2 mb-3">Comercialização por pessoa: o valor é o <b>valor por pessoa</b> do cadastro do treinamento (Individual: valor pessoa física; Encaixe: valor individual) multiplicado pelas pessoas do orçamento. Os itens de custo do treinamento ficam na tabela abaixo com valor zerado, só para a impressão da proposta. O desconto continua disponível.</p>
-            <div class="grid grid-cols-3 md:grid-cols-4 xl:grid-cols-8 gap-2 mb-3">
+            <div class="grid grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2 mb-3">
               <div class="orc-so-fechada rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1"><p class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">Alunos/turma</p><p id="orc-p-apt" class="text-base font-semibold">—</p></div>
               <div class="orc-so-fechada rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1"><p class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">Turmas</p><p id="orc-p-turmas" class="text-base font-semibold">—</p></div>
               <div class="orc-so-fechada rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1"><p class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">Localidades</p><p id="orc-p-loc" class="text-base font-semibold">—</p></div>
               <div class="orc-so-fechada rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1"><label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide" for="orc-perc-apoio">% Apoio</label><input id="orc-perc-apoio" type="number" min="0" max="100" step="0.01" class="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm font-semibold" /></div>
               <div class="orc-so-fechada rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1"><label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide" for="orc-perc-margem">% Margem</label><input id="orc-perc-margem" type="number" min="0" max="100" step="0.01" class="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm font-semibold" /></div>
               <div class="orc-so-fechada rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1"><label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide" for="orc-perc-imposto">% Imposto</label><input id="orc-perc-imposto" type="number" min="0" max="100" step="0.01" class="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm font-semibold" /></div>
+              <div class="orc-so-fechada rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1" title="Marcada: o imposto e o % CBS vêm do cadastro do treinamento e o CBS é somado por fora, no final. Desmarcada: imposto sem CBS e nenhum CBS."><label class="flex items-center gap-1.5 text-[10px] font-medium text-slate-500 uppercase tracking-wide cursor-pointer" for="orc-aplica-cbs"><input id="orc-aplica-cbs" type="checkbox" checked class="h-4 w-4 accent-amber-700" />Aplica CBS</label><p class="text-[10px] text-slate-500 mt-1 leading-tight">somado por fora, no final</p></div>
+              <div class="orc-so-fechada rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1"><label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide" for="orc-perc-cbs">% CBS</label><input id="orc-perc-cbs" type="number" min="0" max="100" step="0.01" class="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm font-semibold disabled:bg-slate-100 disabled:text-slate-400" /></div>
               <div class="orc-so-pessoa col-span-3 md:col-span-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1" title="Preenchido com o valor de tabela do treinamento; pode ser alterado neste orçamento"><label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide" for="orc-valor-pessoa">Valor por pessoa (R$)</label><input id="orc-valor-pessoa" type="number" min="0" step="0.01" class="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm font-semibold" /><p id="orc-valor-pessoa-tabela" class="text-[10px] text-slate-500 mt-0.5"></p></div>
               <div class="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1"><label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide" for="orc-perc-desconto">% Desconto</label><input id="orc-perc-desconto" type="number" min="0" max="100" step="0.01" class="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm font-semibold" /></div>
               <div class="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1" title="Informe o percentual OU o valor do desconto: o outro é calculado"><label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide" for="orc-valor-desconto">Desconto (R$)</label><input id="orc-valor-desconto" type="number" min="0" step="0.01" class="w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm font-semibold" /></div>
@@ -2553,16 +2555,18 @@
               <div class="flex justify-between"><span class="text-slate-500">Desconto (<span id="orc-r-desc-pct">0</span>%)</span><span id="orc-r-desc">—</span></div>
               <div id="orc-r-aviso-desc" class="hidden text-xs text-rose-600 bg-rose-50 rounded px-2 py-1"></div>
               <div class="rounded-md bg-teal-50 border border-teal-200 px-2.5 py-1.5 mt-1">
-                <div class="flex justify-between items-baseline"><span class="font-semibold">Valor final</span><span id="orc-r-final" class="text-base font-bold">—</span></div>
+                <div class="flex justify-between items-baseline"><span id="orc-r-final-rot" class="font-semibold">Valor final</span><span id="orc-r-final" class="text-base font-bold">—</span></div>
                 <div class="flex justify-between text-xs"><span class="text-slate-500">Final por aluno</span><span id="orc-r-final-aluno">—</span></div>
               </div>
+              <div class="orc-r-cbs-linha hidden flex justify-between"><span class="text-slate-500">CBS (<span id="orc-r-cbs-pct">0</span>)</span><span id="orc-r-cbs">—</span></div>
+              <div class="orc-r-cbs-linha hidden flex justify-between font-semibold"><span>Valor total (com CBS)</span><span id="orc-r-total-cbs">—</span></div>
               <div class="orc-so-fechada rounded-md border border-slate-200 px-2.5 py-1.5 mt-1">
                 <p class="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Margem final (depois do desconto)</p>
                 <div class="flex justify-between text-xs"><span class="text-slate-500">Por turma</span><span id="orc-r-margem-final">—</span></div>
                 <div class="flex justify-between text-xs"><span class="text-slate-500">Total do orçamento</span><span id="orc-r-margem-total">—</span></div>
                 <p id="orc-r-margem-minima" class="text-[10.5px] text-slate-400 pt-0.5"></p>
               </div>
-              <p class="orc-so-fechada text-[10.5px] text-slate-400 pt-1">Valor da turma = custo da turma ÷ (100% − apoio − imposto − margem). Total = valor da turma × turmas.</p>
+              <p class="orc-so-fechada text-[10.5px] text-slate-400 pt-1">Valor da turma = custo da turma ÷ (100% − apoio − imposto − margem). Total = valor da turma × turmas. O CBS, quando aplicado, é somado por fora ao valor final (depois do desconto) e não entra na margem.</p>
             </div>
           </div>
         </div>
@@ -3076,6 +3080,6 @@
     <div id="vp-modal-corpo" class="mt-3"></div>
   </div>
 </div>
-<script src="app.js?v=20261214a"></script>
+<script src="app.js?v=20261216b"></script>
 </body>
 </html>
