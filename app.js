@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.13 · 17/12/2026";
+const APP_VERSAO = "Prod 2.14 · 17/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -7771,8 +7771,8 @@ function renderizarCalcOrcamento() {
   recalcularOrcamentoTela();
 }
 
-// Demonstração do cálculo: as duas contas lado a lado, em reais (só na tela).
-//  Cálculo 1: só imposto de 17,5% (demonstrativo, sai na proposta). Cálculo 2: imposto 14% + CBS 10,5% por fora (oficial).
+// Demonstração do cálculo (só na tela), no formato do modelo: COM CBS (imposto 14% + CBS por fora, oficial) x SEM CBS (só imposto 17,5%, demonstrativo).
+// Valores por turma; os percentuais são a participação de cada linha no subtotal (valor da turma).
 function orcRenderDemonstracao(c) {
   const box = $("orc-demonstracao");
   if (!box) return;
@@ -7781,28 +7781,35 @@ function orcRenderDemonstracao(c) {
   if (!mostrar) { $("orc-demonstracao-tabela").innerHTML = ""; return; }
   const d = c.demo;
   const pct = (v) => fmtPercOrc(v);
-  const th = "px-3 py-1.5 text-right font-semibold";
-  const linha = (rot, v1, v2, opc = {}) => `<tr class="${opc.forte ? "font-semibold bg-slate-50" : ""} ${opc.sep ? "border-t border-slate-200" : ""}">
-    <td class="px-3 py-1 text-slate-600">${rot}</td><td class="px-3 py-1 text-right whitespace-nowrap">${v1}</td><td class="px-3 py-1 text-right whitespace-nowrap">${v2}</td></tr>`;
+  const parte = (v, base) => (base > 0 ? pct(v / base * 100) : "—");
+  const tdV = "px-3 py-1 text-right whitespace-nowrap", tdP = "px-3 py-1 text-right whitespace-nowrap text-slate-500";
+  const linha = (rot, v1, p1, v2, p2, forte) => `<tr class="${forte ? "font-semibold bg-slate-50" : ""}">
+    <td class="px-3 py-1 ${forte ? "" : "text-slate-600"}">${rot}</td><td class="${tdV} border-l border-slate-100">${v1}</td><td class="${tdP}">${p1}</td><td class="${tdV} border-l border-slate-100">${v2}</td><td class="${tdP}">${p2}</td></tr>`;
   const t = c.q.turmas;
-  $("orc-demonstracao-tabela").innerHTML = `<table class="w-full text-xs">
-    <thead><tr class="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide"><th class="px-3 py-1.5 text-left font-semibold"></th>
-      <th class="${th}">Cálculo 1 · só imposto de ${pct(d.perc)}<br><span class="normal-case font-normal">demonstrativo (sai na proposta)</span></th>
-      <th class="${th}">Cálculo 2 · imposto de ${pct(c.imposto)} + CBS de ${pct(c.cbsPerc)}<br><span class="normal-case font-normal">oficial (margem e faturamento)</span></th></tr></thead>
+  const cbsTurma = c.valorTurma * c.cbsPerc / 100;
+  let html = `<table class="w-full text-xs">
+    <thead><tr class="bg-slate-50 text-slate-600 text-[11px] uppercase tracking-wide">
+      <th class="px-3 py-1.5 text-left font-semibold">Por turma</th>
+      <th colspan="2" class="px-3 py-1.5 text-center font-semibold border-l border-slate-200">Com CBS<br><span class="normal-case font-normal text-[10px] text-slate-400">imposto ${pct(c.imposto)} + CBS ${pct(c.cbsPerc)} por fora · oficial</span></th>
+      <th colspan="2" class="px-3 py-1.5 text-center font-semibold border-l border-slate-200">Sem CBS<br><span class="normal-case font-normal text-[10px] text-slate-400">só imposto ${pct(d.perc)} · demonstrativo</span></th></tr></thead>
     <tbody class="divide-y divide-slate-100">
-      ${linha("Custo da turma", fmtBRL(c.custo), fmtBRL(c.custo))}
-      ${linha(`Apoio (${pct(c.apoio)}) por turma`, fmtBRL(d.apoioV), fmtBRL(c.apoioV))}
-      ${linha("Imposto por turma", `${fmtBRL(d.impostoV)} · ${pct(d.perc)}`, `${fmtBRL(c.impostoV)} · ${pct(c.imposto)}`)}
-      ${linha("Margem por turma", `${fmtBRL(d.margemV)} · ${pct(d.margemPerc)}`, `${fmtBRL(c.margemV)} · ${pct(c.margemEfetivaPerc)}`)}
-      ${linha("Valor da turma", fmtBRL(d.valorTurma), fmtBRL(c.valorTurma), { forte: true, sep: true })}
-      ${linha(`Total do orçamento (${t} turma${t > 1 ? "s" : ""})`, fmtBRL(d.total), fmtBRL(c.total))}
-      ${linha(`Desconto (${pct(c.desconto)})`, `− ${fmtBRL(d.valorDesc)}`, `− ${fmtBRL(c.valorDesc)}`)}
-      ${linha("Valor final", fmtBRL(d.final), fmtBRL(c.final), { forte: true, sep: true })}
-      ${linha(`Imposto de ${pct(d.perc)} / ${pct(c.imposto)} sobre o valor final`, fmtBRL(d.imposto), fmtBRL(c.impostoFinal))}
-      ${linha(`CBS (${pct(c.cbsPerc)}) por fora`, "—", `+ ${fmtBRL(c.valorCbs)}`)}
-      ${linha("Valor total", fmtBRL(d.final), fmtBRL(c.totalCbs), { forte: true, sep: true })}
-      ${linha("Margem final por turma (depois do desconto)", fmtBRL(d.margemTurma), fmtBRL(c.margemTurma))}
-    </tbody></table>`;
+      ${linha("Custo", fmtBRL(c.custo), parte(c.custo, c.valorTurma), fmtBRL(c.custo), parte(c.custo, d.valorTurma))}
+      ${linha("Apoio", fmtBRL(c.apoioV), parte(c.apoioV, c.valorTurma), fmtBRL(d.apoioV), parte(d.apoioV, d.valorTurma))}
+      ${linha("Margem", fmtBRL(c.margemV), parte(c.margemV, c.valorTurma), fmtBRL(d.margemV), parte(d.margemV, d.valorTurma))}
+      ${linha("Imposto", fmtBRL(c.impostoV), parte(c.impostoV, c.valorTurma), fmtBRL(d.impostoV), parte(d.impostoV, d.valorTurma))}
+      ${linha("Subtotal", fmtBRL(c.valorTurma), "", fmtBRL(d.valorTurma), "", true)}
+      ${linha("CBS", fmtBRL(cbsTurma), pct(c.cbsPerc), fmtBRL(0), "—")}
+      ${linha("Total", fmtBRL(c.valorTurma + cbsTurma), "", fmtBRL(d.valorTurma), "", true)}`;
+  if (t > 1 || c.valorDesc > 0.004) {
+    html += `<tr><td colspan="5" class="px-3 pt-2 pb-1 text-[10px] uppercase tracking-wide text-slate-400 font-semibold border-t border-slate-200">Total do orçamento (${t} turma${t > 1 ? "s" : ""})</td></tr>
+      ${linha("Subtotal", fmtBRL(c.total), "", fmtBRL(d.total), "")}
+      ${c.valorDesc > 0.004 ? linha(`Desconto (${pct(c.desconto)})`, `− ${fmtBRL(c.valorDesc)}`, "", `− ${fmtBRL(d.valorDesc)}`, "") : ""}
+      ${c.valorDesc > 0.004 ? linha("Subtotal com desconto", fmtBRL(c.final), "", fmtBRL(d.final), "") : ""}
+      ${linha("CBS", fmtBRL(c.valorCbs), pct(c.cbsPerc), fmtBRL(0), "—")}
+      ${linha("Total", fmtBRL(c.totalCbs), "", fmtBRL(d.final), "", true)}`;
+  }
+  html += `</tbody></table>`;
+  $("orc-demonstracao-tabela").innerHTML = html;
 }
 
 // Atualiza os números na tela sem refazer a tabela (não tira o foco do campo que está sendo digitado).
