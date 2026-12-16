@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.12 · 17/12/2026";
+const APP_VERSAO = "Prod 2.13 · 17/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -7503,7 +7503,13 @@ function calcularOrcamento() {
       const vtD = vtmD > vtpD + 0.005 ? vtmD : vtpD;
       const totD = vtD * q.turmas;
       const finalD = total > 0 ? totD * (1 - valorDesc / total) : totD; // mesmo percentual de desconto do orçamento
-      demo = { perc: impostoDemo, valorTurma: vtD, total: totD, final: finalD, imposto: finalD * impostoDemo / 100 };
+      const apoioVD = vtD * apoio / 100, impostoVD = vtD * impostoDemo / 100, margemVD = vtD - custo - apoioVD - impostoVD;
+      const finalTurmaD = q.turmas > 0 ? finalD / q.turmas : 0;
+      demo = {
+        perc: impostoDemo, valorTurma: vtD, total: totD, final: finalD, imposto: finalD * impostoDemo / 100,
+        apoioV: apoioVD, impostoV: impostoVD, margemV: margemVD, margemPerc: vtD > 0 ? margemVD / vtD * 100 : 0, valorDesc: totD - finalD,
+        margemTurma: finalTurmaD * (1 - (apoio + impostoDemo) / 100) - custo,
+      };
     }
   }
   const valorCbs = cbsPerc > 0 ? r2(r2(final) * cbsPerc / 100) : 0;
@@ -7765,6 +7771,40 @@ function renderizarCalcOrcamento() {
   recalcularOrcamentoTela();
 }
 
+// Demonstração do cálculo: as duas contas lado a lado, em reais (só na tela).
+//  Cálculo 1: só imposto de 17,5% (demonstrativo, sai na proposta). Cálculo 2: imposto 14% + CBS 10,5% por fora (oficial).
+function orcRenderDemonstracao(c) {
+  const box = $("orc-demonstracao");
+  if (!box) return;
+  const mostrar = !!c.demo && c.valido && c.itens.length > 0 && !c.pessoa;
+  box.classList.toggle("hidden", !mostrar);
+  if (!mostrar) { $("orc-demonstracao-tabela").innerHTML = ""; return; }
+  const d = c.demo;
+  const pct = (v) => fmtPercOrc(v);
+  const th = "px-3 py-1.5 text-right font-semibold";
+  const linha = (rot, v1, v2, opc = {}) => `<tr class="${opc.forte ? "font-semibold bg-slate-50" : ""} ${opc.sep ? "border-t border-slate-200" : ""}">
+    <td class="px-3 py-1 text-slate-600">${rot}</td><td class="px-3 py-1 text-right whitespace-nowrap">${v1}</td><td class="px-3 py-1 text-right whitespace-nowrap">${v2}</td></tr>`;
+  const t = c.q.turmas;
+  $("orc-demonstracao-tabela").innerHTML = `<table class="w-full text-xs">
+    <thead><tr class="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide"><th class="px-3 py-1.5 text-left font-semibold"></th>
+      <th class="${th}">Cálculo 1 · só imposto de ${pct(d.perc)}<br><span class="normal-case font-normal">demonstrativo (sai na proposta)</span></th>
+      <th class="${th}">Cálculo 2 · imposto de ${pct(c.imposto)} + CBS de ${pct(c.cbsPerc)}<br><span class="normal-case font-normal">oficial (margem e faturamento)</span></th></tr></thead>
+    <tbody class="divide-y divide-slate-100">
+      ${linha("Custo da turma", fmtBRL(c.custo), fmtBRL(c.custo))}
+      ${linha(`Apoio (${pct(c.apoio)}) por turma`, fmtBRL(d.apoioV), fmtBRL(c.apoioV))}
+      ${linha("Imposto por turma", `${fmtBRL(d.impostoV)} · ${pct(d.perc)}`, `${fmtBRL(c.impostoV)} · ${pct(c.imposto)}`)}
+      ${linha("Margem por turma", `${fmtBRL(d.margemV)} · ${pct(d.margemPerc)}`, `${fmtBRL(c.margemV)} · ${pct(c.margemEfetivaPerc)}`)}
+      ${linha("Valor da turma", fmtBRL(d.valorTurma), fmtBRL(c.valorTurma), { forte: true, sep: true })}
+      ${linha(`Total do orçamento (${t} turma${t > 1 ? "s" : ""})`, fmtBRL(d.total), fmtBRL(c.total))}
+      ${linha(`Desconto (${pct(c.desconto)})`, `− ${fmtBRL(d.valorDesc)}`, `− ${fmtBRL(c.valorDesc)}`)}
+      ${linha("Valor final", fmtBRL(d.final), fmtBRL(c.final), { forte: true, sep: true })}
+      ${linha(`Imposto de ${pct(d.perc)} / ${pct(c.imposto)} sobre o valor final`, fmtBRL(d.imposto), fmtBRL(c.impostoFinal))}
+      ${linha(`CBS (${pct(c.cbsPerc)}) por fora`, "—", `+ ${fmtBRL(c.valorCbs)}`)}
+      ${linha("Valor total", fmtBRL(d.final), fmtBRL(c.totalCbs), { forte: true, sep: true })}
+      ${linha("Margem final por turma (depois do desconto)", fmtBRL(d.margemTurma), fmtBRL(c.margemTurma))}
+    </tbody></table>`;
+}
+
 // Atualiza os números na tela sem refazer a tabela (não tira o foco do campo que está sendo digitado).
 function recalcularOrcamentoTela() {
   const c = calcularOrcamento();
@@ -7814,6 +7854,7 @@ function recalcularOrcamentoTela() {
     $("orc-r-demo-imp-pct").textContent = fmtPercOrc(c.demo.perc);
     $("orc-r-demo-imp").textContent = fmtBRL(c.demo.imposto);
   }
+  orcRenderDemonstracao(c);
   const comCbs = !c.pessoa && c.cbsPerc > 0;
   document.querySelectorAll(".orc-r-cbs-linha").forEach((el) => el.classList.toggle("hidden", !comCbs));
   $("orc-r-imp-pct").textContent = fmtPercOrc(c.imposto);
