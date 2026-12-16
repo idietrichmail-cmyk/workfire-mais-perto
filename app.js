@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.11 · 16/12/2026";
+const APP_VERSAO = "Prod 2.12 · 17/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -7503,7 +7503,7 @@ function calcularOrcamento() {
       const vtD = vtmD > vtpD + 0.005 ? vtmD : vtpD;
       const totD = vtD * q.turmas;
       const finalD = total > 0 ? totD * (1 - valorDesc / total) : totD; // mesmo percentual de desconto do orçamento
-      demo = { perc: impostoDemo, valorTurma: vtD, total: totD, final: finalD };
+      demo = { perc: impostoDemo, valorTurma: vtD, total: totD, final: finalD, imposto: finalD * impostoDemo / 100 };
     }
   }
   const valorCbs = cbsPerc > 0 ? r2(r2(final) * cbsPerc / 100) : 0;
@@ -7518,7 +7518,7 @@ function calcularOrcamento() {
   const precisaAprovacao = itens.length > 0 && valido && (abaixoPerc || abaixoValor);
   return {
     q, itens, custo, apoio, margem, imposto, desconto, pctCusto, pctCustoEfetivo, margemMinimaAplicada, valorTurmaPerc, valido, valorTurma, total, valorDesc, final,
-    aplicaCbs, cbsPerc, valorCbs, totalCbs, demo,
+    aplicaCbs, cbsPerc, valorCbs, totalCbs, demo, impostoFinal: final * imposto / 100,
     finalTurma, margemTurma, margemPerc, margemTotal: margemTurma * q.turmas, minPerc, minValor, abaixoPerc, abaixoValor, precisaAprovacao,
     descontoInvalido: valorDesc > total + 0.005 || desconto > 100.0001,
     apoioV: valorTurma * apoio / 100, impostoV: valorTurma * imposto / 100,
@@ -7811,9 +7811,13 @@ function recalcularOrcamentoTela() {
     $("orc-r-demo-pct").textContent = fmtPercOrc(c.demo.perc);
     $("orc-r-demo-turma").textContent = fmtBRL(c.demo.valorTurma);
     $("orc-r-demo-final").textContent = fmtBRL(c.demo.final);
+    $("orc-r-demo-imp-pct").textContent = fmtPercOrc(c.demo.perc);
+    $("orc-r-demo-imp").textContent = fmtBRL(c.demo.imposto);
   }
   const comCbs = !c.pessoa && c.cbsPerc > 0;
   document.querySelectorAll(".orc-r-cbs-linha").forEach((el) => el.classList.toggle("hidden", !comCbs));
+  $("orc-r-imp-pct").textContent = fmtPercOrc(c.imposto);
+  $("orc-r-imp-v").textContent = fmtBRL(c.impostoFinal);
   $("orc-r-cbs-pct").textContent = fmtPercOrc(c.cbsPerc);
   $("orc-r-cbs").textContent = `+ ${fmtBRL(c.valorCbs)}`;
   $("orc-r-total-cbs").textContent = fmtBRL(c.totalCbs);
