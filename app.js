@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.15 · 17/12/2026";
+const APP_VERSAO = "Prod 2.17 · 17/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -7864,6 +7864,8 @@ function recalcularOrcamentoTela() {
   }
   orcRenderDemonstracao(c);
   const comCbs = !c.pessoa && c.cbsPerc > 0;
+  const painelRes = $("orc-resultado");
+  if (painelRes) painelRes.classList.toggle("orc-res-quadro", !!(c.demo && c.valido && c.itens.length > 0 && !c.pessoa));
   document.querySelectorAll(".orc-r-cbs-linha").forEach((el) => el.classList.toggle("hidden", !comCbs));
   $("orc-r-imp-pct").textContent = fmtPercOrc(c.imposto);
   $("orc-r-imp-v").textContent = fmtBRL(c.impostoFinal);
@@ -10224,7 +10226,7 @@ function construirPdfProposta(JsPDF, d, opts, ct, infoE, infoD, e) {
       ym = y + 6.3;
       rotuloEValorEsq("VALOR SEM CBS (DEMONSTRATIVO)", fmtBRL(Number(dm.valor_final)), M + 4, ym, 10.5);
       fonte("normal", 6.8); cor(MUT);
-      doc.text(pdfTxt(`Calculado com imposto de ${Number(dm.perc_imposto).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}% e sem a aplicação do CBS.`), W - M - 4, ym, { align: "right" });
+      doc.text(pdfTxt("Calculado sem a aplicação do CBS."), W - M - 4, ym, { align: "right" });
       y += hVal + 3.5;
     }
   }
