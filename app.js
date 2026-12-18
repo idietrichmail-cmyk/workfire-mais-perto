@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.17 · 17/12/2026";
+const APP_VERSAO = "Prod 2.18 · 18/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -13745,7 +13745,7 @@ async function accExportar() {
     const linhas = Array.isArray(data) ? data : [];
     if (!linhas.length) { alert("Não há turmas neste mês para exportar."); return; }
     const COLS = [
-      ["CT", (l) => l.ct, 10], ["DATA", (l) => { const [a, m, d] = String(l.data).split("-"); return new Date(Date.UTC(+a, +m - 1, +d)); }, 12],
+      ["CT", (l) => l.ct, 10], ["DATA", (l) => { const [a, m, d] = String(l.data).split("-"); return new Date(+a, +m - 1, +d); }, 12], // data local: com Date.UTC a planilha saía 1 dia antes (v2.18)
       ["DIA SEMANA", (l) => l.dia, 15], ["NOME DA EMPRESA", (l) => l.empresa, 42],
       ["PESSOAS PREVISTAS", (l) => (l.previstas == null ? "" : Number(l.previstas)), 12], ["PESSOAS EFETIVAS", (l) => (l.efetivas == null ? "" : Number(l.efetivas)), 12],
       ["CT/IN COMPANY", (l) => l.tipo, 14], ["TRANSPORTE", (l) => l.transp, 12],
