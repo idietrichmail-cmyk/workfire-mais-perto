@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.18 · 18/12/2026";
+const APP_VERSAO = "Prod 2.19 · 21/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -7492,25 +7492,33 @@ function calcularOrcamento() {
     valorDesc = total * desconto / 100;
   }
   const final = total - valorDesc; // valor final SEM CBS: é o valor do orçamento, da margem e do faturamento
-  // Demonstrativo (só para a proposta): quanto ficaria SEM CBS, com o imposto antigo (ex.: 17,5%), mesmo apoio, margem e % de desconto.
+  // Cálculo "outro lado" (informativo): mesmo custo, apoio, margem e % de desconto, com o imposto do campo "imposto da outra conta".
+  // Com "Aplica CBS" marcada o outro lado é o cálculo só com imposto (ex.: 17,5%); desmarcada, é o cálculo com imposto menor + CBS por fora.
   const impostoDemo = Math.max(0, Number($("orc-perc-imposto-demo").value) || 0);
-  let demo = null;
-  if (aplicaCbs && cbsPerc > 0 && impostoDemo > 0 && valido && custo > 0) {
-    const pcD = 1 - (apoio + margem + impostoDemo) / 100;
-    if (pcD > 0.000001) {
-      const vtpD = custo / pcD;
-      const vtmD = minValor > 0 ? (custo + minValor) / (1 - (apoio + impostoDemo) / 100) : 0;
-      const vtD = vtmD > vtpD + 0.005 ? vtmD : vtpD;
-      const totD = vtD * q.turmas;
-      const finalD = total > 0 ? totD * (1 - valorDesc / total) : totD; // mesmo percentual de desconto do orçamento
-      const apoioVD = vtD * apoio / 100, impostoVD = vtD * impostoDemo / 100, margemVD = vtD - custo - apoioVD - impostoVD;
-      const finalTurmaD = q.turmas > 0 ? finalD / q.turmas : 0;
-      demo = {
-        perc: impostoDemo, valorTurma: vtD, total: totD, final: finalD, imposto: finalD * impostoDemo / 100,
-        apoioV: apoioVD, impostoV: impostoVD, margemV: margemVD, margemPerc: vtD > 0 ? margemVD / vtD * 100 : 0, valorDesc: totD - finalD,
-        margemTurma: finalTurmaD * (1 - (apoio + impostoDemo) / 100) - custo,
-      };
-    }
+  const cbsInfoPerc = Math.max(0, Number($("orc-perc-cbs").value) || 0);
+  const cenario = (impostoX) => {
+    if (!(impostoX > 0 && valido && custo > 0)) return null;
+    const pcD = 1 - (apoio + margem + impostoX) / 100;
+    if (pcD <= 0.000001) return null;
+    const vtpD = custo / pcD;
+    const vtmD = minValor > 0 ? (custo + minValor) / (1 - (apoio + impostoX) / 100) : 0;
+    const vtD = vtmD > vtpD + 0.005 ? vtmD : vtpD;
+    const totD = vtD * q.turmas;
+    const finalD = total > 0 ? totD * (1 - valorDesc / total) : totD; // mesmo percentual de desconto do orçamento
+    const apoioVD = vtD * apoio / 100, impostoVD = vtD * impostoX / 100, margemVD = vtD - custo - apoioVD - impostoVD;
+    const finalTurmaD = q.turmas > 0 ? finalD / q.turmas : 0;
+    return {
+      perc: impostoX, valorTurma: vtD, total: totD, final: finalD, imposto: finalD * impostoX / 100,
+      apoioV: apoioVD, impostoV: impostoVD, margemV: margemVD, margemPerc: vtD > 0 ? margemVD / vtD * 100 : 0, valorDesc: totD - finalD,
+      margemTurma: finalTurmaD * (1 - (apoio + impostoX) / 100) - custo,
+    };
+  };
+  let demo = null, alt = null;
+  if (aplicaCbs) {
+    if (cbsPerc > 0) demo = cenario(impostoDemo);
+  } else if (cbsInfoPerc > 0) {
+    alt = cenario(impostoDemo);
+    if (alt) { alt.cbsPerc = cbsInfoPerc; alt.valorCbs = r2(r2(alt.final) * cbsInfoPerc / 100); alt.totalCbs = r2(r2(alt.final) + alt.valorCbs); }
   }
   const valorCbs = cbsPerc > 0 ? r2(r2(final) * cbsPerc / 100) : 0;
   const totalCbs = cbsPerc > 0 ? r2(r2(final) + valorCbs) : final; // valor total (sem CBS + CBS)
@@ -7524,7 +7532,7 @@ function calcularOrcamento() {
   const precisaAprovacao = itens.length > 0 && valido && (abaixoPerc || abaixoValor);
   return {
     q, itens, custo, apoio, margem, imposto, desconto, pctCusto, pctCustoEfetivo, margemMinimaAplicada, valorTurmaPerc, valido, valorTurma, total, valorDesc, final,
-    aplicaCbs, cbsPerc, valorCbs, totalCbs, demo, impostoFinal: final * imposto / 100,
+    aplicaCbs, cbsPerc, cbsInfoPerc, valorCbs, totalCbs, demo, alt, impostoFinal: final * imposto / 100,
     finalTurma, margemTurma, margemPerc, margemTotal: margemTurma * q.turmas, minPerc, minValor, abaixoPerc, abaixoValor, precisaAprovacao,
     descontoInvalido: valorDesc > total + 0.005 || desconto > 100.0001,
     apoioV: valorTurma * apoio / 100, impostoV: valorTurma * imposto / 100,
@@ -7612,11 +7620,12 @@ async function aplicarCadastroNoCalculo() {
   orcLinhasCalc = linhas;
   $("orc-perc-apoio").value = tipo ? Number(tipo.perc_apoio) || 0 : 0;
   $("orc-perc-margem").value = tipo ? Number(tipo.perc_margem) || 0 : 0;
-  // Orçamento novo ou restaurado do cadastro: a caixa "Aplica CBS" volta marcada (padrão) com imposto e CBS do treinamento.
-  $("orc-aplica-cbs").checked = true;
-  $("orc-perc-imposto").value = tipo ? Number(tipo.perc_imposto) || 0 : 0;
+  // Orçamento novo ou restaurado do cadastro: reforma tributária adiada, então "Aplica CBS" vem DESMARCADA (valor oficial = só imposto, ex.: 17,5%).
+  // O cálculo com imposto menor + CBS fica guardado como informação interna (quadro COM CBS / SEM CBS).
+  $("orc-aplica-cbs").checked = false;
+  $("orc-perc-imposto").value = tipo ? Number(tipo.perc_imposto_sem_cbs) || 0 : 0;
   $("orc-perc-cbs").value = tipo ? Number(tipo.perc_cbs) || 0 : 0;
-  $("orc-perc-imposto-demo").value = tipo ? Number(tipo.perc_imposto_sem_cbs) || 0 : 0;
+  $("orc-perc-imposto-demo").value = tipo ? Number(tipo.perc_imposto) || 0 : 0;
   orcCalcOrigem = tipoId ? "cadastro" : "vazio";
   orcCalcSalvoEm = null;
   orcMinSalvo = null;
@@ -7632,7 +7641,7 @@ function limparCalculoOrcamento(carregando = false) {
   orcCalcSalvoEm = null;
   orcMinSalvo = null;
   ["apoio", "margem", "imposto", "cbs", "imposto-demo", "desconto"].forEach((k) => { $("orc-perc-" + k).value = 0; });
-  $("orc-aplica-cbs").checked = true;
+  $("orc-aplica-cbs").checked = false;
   orcDescontoModo = "percentual";
   $("orc-valor-desconto").value = 0;
   $("orc-calc-detalhes").checked = false;
@@ -7776,38 +7785,47 @@ function renderizarCalcOrcamento() {
 function orcRenderDemonstracao(c) {
   const box = $("orc-demonstracao");
   if (!box) return;
-  const mostrar = !!c.demo && c.valido && c.itens.length > 0 && !c.pessoa;
+  const outro = c.demo || c.alt;
+  const mostrar = !!outro && c.valido && c.itens.length > 0 && !c.pessoa;
   box.classList.toggle("hidden", !mostrar);
   if (!mostrar) { $("orc-demonstracao-tabela").innerHTML = ""; return; }
-  const d = c.demo;
+  // Lado oficial = o que vale para margem, aprovação, faturamento e proposta; o outro lado é só informativo.
+  const oficial = {
+    perc: c.imposto, valorTurma: c.valorTurma, total: c.total, valorDesc: c.valorDesc, final: c.final,
+    apoioV: c.apoioV, impostoV: c.impostoV, margemV: c.margemV, margemTurma: c.margemTurma, margemPerc: c.margemPerc,
+    cbsPerc: c.cbsPerc, valorCbs: c.valorCbs, totalCbs: c.totalCbs,
+  };
+  const com = c.aplicaCbs ? oficial : c.alt;       // imposto menor + CBS por fora
+  const sem = c.aplicaCbs ? c.demo : oficial;      // só imposto, sem CBS
   const pct = (v) => fmtPercOrc(v);
   const parte = (v, base) => (base > 0 ? pct(v / base * 100) : "—");
   const tdV = "px-3 py-1 text-right whitespace-nowrap", tdP = "px-3 py-1 text-right whitespace-nowrap text-slate-500";
   const linha = (rot, v1, p1, v2, p2, forte) => `<tr class="${forte ? "font-semibold bg-slate-50" : ""}">
     <td class="px-3 py-1 ${forte ? "" : "text-slate-600"}">${rot}</td><td class="${tdV} border-l border-slate-100">${v1}</td><td class="${tdP}">${p1}</td><td class="${tdV} border-l border-slate-100">${v2}</td><td class="${tdP}">${p2}</td></tr>`;
   const t = c.q.turmas;
-  const cbsTurma = c.valorTurma * c.cbsPerc / 100;
+  const cbsTurma = com.valorTurma * com.cbsPerc / 100;
+  const tagCom = c.aplicaCbs ? "oficial" : "informativo", tagSem = c.aplicaCbs ? "informativo" : "oficial";
   let html = `<table class="w-full text-xs">
     <thead><tr class="bg-slate-50 text-slate-600 text-[11px] uppercase tracking-wide">
       <th class="px-3 py-1.5 text-left font-semibold">Por turma</th>
-      <th colspan="2" class="px-3 py-1.5 text-center font-semibold border-l border-slate-200">Com CBS<br><span class="normal-case font-normal text-[10px] text-slate-400">imposto ${pct(c.imposto)} + CBS ${pct(c.cbsPerc)} por fora · oficial</span></th>
-      <th colspan="2" class="px-3 py-1.5 text-center font-semibold border-l border-slate-200">Sem CBS<br><span class="normal-case font-normal text-[10px] text-slate-400">só imposto ${pct(d.perc)} · demonstrativo</span></th></tr></thead>
+      <th colspan="2" class="px-3 py-1.5 text-center font-semibold border-l border-slate-200">Com CBS<br><span class="normal-case font-normal text-[10px] ${c.aplicaCbs ? "text-teal-700" : "text-slate-400"}">imposto ${pct(com.perc)} + CBS ${pct(com.cbsPerc)} por fora · ${tagCom}</span></th>
+      <th colspan="2" class="px-3 py-1.5 text-center font-semibold border-l border-slate-200">Sem CBS<br><span class="normal-case font-normal text-[10px] ${c.aplicaCbs ? "text-slate-400" : "text-teal-700"}">só imposto ${pct(sem.perc)} · ${tagSem}</span></th></tr></thead>
     <tbody class="divide-y divide-slate-100">
-      ${linha("Custo", fmtBRL(c.custo), parte(c.custo, c.valorTurma), fmtBRL(c.custo), parte(c.custo, d.valorTurma))}
-      ${linha("Apoio", fmtBRL(c.apoioV), parte(c.apoioV, c.valorTurma), fmtBRL(d.apoioV), parte(d.apoioV, d.valorTurma))}
-      ${linha("Margem", fmtBRL(c.margemV), parte(c.margemV, c.valorTurma), fmtBRL(d.margemV), parte(d.margemV, d.valorTurma))}
-      ${linha("Imposto", fmtBRL(c.impostoV), parte(c.impostoV, c.valorTurma), fmtBRL(d.impostoV), parte(d.impostoV, d.valorTurma))}
-      ${linha("Subtotal", fmtBRL(c.valorTurma), "", fmtBRL(d.valorTurma), "", true)}
-      ${linha("CBS", fmtBRL(cbsTurma), pct(c.cbsPerc), fmtBRL(0), "—")}
-      ${linha("Total", fmtBRL(c.valorTurma + cbsTurma), "", fmtBRL(d.valorTurma), "", true)}`;
+      ${linha("Custo", fmtBRL(c.custo), parte(c.custo, com.valorTurma), fmtBRL(c.custo), parte(c.custo, sem.valorTurma))}
+      ${linha("Apoio", fmtBRL(com.apoioV), parte(com.apoioV, com.valorTurma), fmtBRL(sem.apoioV), parte(sem.apoioV, sem.valorTurma))}
+      ${linha("Margem", fmtBRL(com.margemV), parte(com.margemV, com.valorTurma), fmtBRL(sem.margemV), parte(sem.margemV, sem.valorTurma))}
+      ${linha("Imposto", fmtBRL(com.impostoV), parte(com.impostoV, com.valorTurma), fmtBRL(sem.impostoV), parte(sem.impostoV, sem.valorTurma))}
+      ${linha("Subtotal", fmtBRL(com.valorTurma), "", fmtBRL(sem.valorTurma), "", true)}
+      ${linha("CBS", fmtBRL(cbsTurma), pct(com.cbsPerc), fmtBRL(0), "—")}
+      ${linha("Total", fmtBRL(com.valorTurma + cbsTurma), "", fmtBRL(sem.valorTurma), "", true)}`;
   if (t > 1 || c.valorDesc > 0.004) {
     html += `<tr><td colspan="5" class="px-3 pt-2 pb-1 text-[10px] uppercase tracking-wide text-slate-400 font-semibold border-t border-slate-200">Total do orçamento (${t} turma${t > 1 ? "s" : ""})</td></tr>
-      ${linha("Subtotal", fmtBRL(c.total), "", fmtBRL(d.total), "")}
-      ${c.valorDesc > 0.004 ? linha(`Desconto (${pct(c.desconto)})`, `− ${fmtBRL(c.valorDesc)}`, "", `− ${fmtBRL(d.valorDesc)}`, "") : ""}
-      ${c.valorDesc > 0.004 ? linha("Subtotal com desconto", fmtBRL(c.final), "", fmtBRL(d.final), "") : ""}
-      ${c.valorDesc > 0.004 ? linha("Margem final por turma (após desconto)", fmtBRL(c.margemTurma), pct(c.margemPerc), fmtBRL(d.margemTurma), pct(d.final > 0 ? d.margemTurma / (d.final / t) * 100 : 0), true) : ""}
-      ${linha("CBS", fmtBRL(c.valorCbs), pct(c.cbsPerc), fmtBRL(0), "—")}
-      ${linha("Total", fmtBRL(c.totalCbs), "", fmtBRL(d.final), "", true)}`;
+      ${linha("Subtotal", fmtBRL(com.total), "", fmtBRL(sem.total), "")}
+      ${c.valorDesc > 0.004 ? linha(`Desconto (${pct(c.desconto)})`, `− ${fmtBRL(com.valorDesc)}`, "", `− ${fmtBRL(sem.valorDesc)}`, "") : ""}
+      ${c.valorDesc > 0.004 ? linha("Subtotal com desconto", fmtBRL(com.final), "", fmtBRL(sem.final), "") : ""}
+      ${c.valorDesc > 0.004 ? linha("Margem final por turma (após desconto)", fmtBRL(com.margemTurma), pct(com.final > 0 ? com.margemTurma / (com.final / t) * 100 : 0), fmtBRL(sem.margemTurma), pct(sem.final > 0 ? sem.margemTurma / (sem.final / t) * 100 : 0), true) : ""}
+      ${linha("CBS", fmtBRL(com.valorCbs), pct(com.cbsPerc), fmtBRL(0), "—")}
+      ${linha("Total", fmtBRL(com.totalCbs), "", fmtBRL(sem.final), "", true)}`;
   }
   html += `</tbody></table>`;
   $("orc-demonstracao-tabela").innerHTML = html;
@@ -7852,8 +7870,8 @@ function recalcularOrcamentoTela() {
   $("orc-r-total").textContent = fmtBRL(c.total);
   $("orc-r-desc-pct").textContent = Number(c.desconto).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
   $("orc-r-desc").textContent = `− ${fmtBRL(c.valorDesc)}`;
-  $("orc-perc-cbs").disabled = !c.aplicaCbs || orcPropostaTravada;
-  $("orc-perc-imposto-demo").disabled = !c.aplicaCbs || orcPropostaTravada;
+  $("orc-perc-cbs").disabled = orcPropostaTravada;
+  $("orc-perc-imposto-demo").disabled = orcPropostaTravada;
   $("orc-r-demo-box").classList.toggle("hidden", !c.demo);
   if (c.demo) {
     $("orc-r-demo-pct").textContent = fmtPercOrc(c.demo.perc);
@@ -7865,7 +7883,7 @@ function recalcularOrcamentoTela() {
   orcRenderDemonstracao(c);
   const comCbs = !c.pessoa && c.cbsPerc > 0;
   const painelRes = $("orc-resultado");
-  if (painelRes) painelRes.classList.toggle("orc-res-quadro", !!(c.demo && c.valido && c.itens.length > 0 && !c.pessoa));
+  if (painelRes) painelRes.classList.toggle("orc-res-quadro", !!((c.demo || c.alt) && c.valido && c.itens.length > 0 && !c.pessoa));
   document.querySelectorAll(".orc-r-cbs-linha").forEach((el) => el.classList.toggle("hidden", !comCbs));
   $("orc-r-imp-pct").textContent = fmtPercOrc(c.imposto);
   $("orc-r-imp-v").textContent = fmtBRL(c.impostoFinal);
@@ -7999,18 +8017,18 @@ $("btn-orc-opcional").addEventListener("click", orcAbrirPainelOpcional);
 $("btn-orc-opcional-add").addEventListener("click", orcAdicionarOpcional);
 $("btn-orc-opcional-fechar").addEventListener("click", () => $("orc-opcional-painel").classList.add("hidden"));
 ["apoio", "margem", "imposto", "cbs", "imposto-demo"].forEach((k) => $("orc-perc-" + k).addEventListener("input", recalcularOrcamentoTela));
-// Caixa "Aplica CBS": marcada = imposto e CBS do cadastro do treinamento; desmarcada = imposto sem CBS do cadastro e sem CBS.
+// Caixa "Aplica CBS": marcada = imposto menor + CBS (oficial); desmarcada = só imposto sem CBS (oficial). O outro cálculo fica como informativo.
 $("orc-aplica-cbs").addEventListener("change", () => {
   const tipo = listaTiposAtivos.find((t) => t.id === $("orc-tipo").value);
   if (tipo && !orcModoPessoa()) {
     if ($("orc-aplica-cbs").checked) {
       $("orc-perc-imposto").value = Number(tipo.perc_imposto) || 0;
-      $("orc-perc-cbs").value = Number(tipo.perc_cbs) || 0;
       $("orc-perc-imposto-demo").value = Number(tipo.perc_imposto_sem_cbs) || 0;
     } else {
       $("orc-perc-imposto").value = Number(tipo.perc_imposto_sem_cbs) || 0;
-      $("orc-perc-imposto-demo").value = 0;
+      $("orc-perc-imposto-demo").value = Number(tipo.perc_imposto) || 0;
     }
+    $("orc-perc-cbs").value = Number(tipo.perc_cbs) || 0;
   }
   orcEditorSujo = true;
   recalcularOrcamentoTela();
@@ -8459,8 +8477,8 @@ async function salvarOrcamento(opts = {}) {
     perc_margem: calc.margem,
     perc_imposto: calc.imposto,
     aplica_cbs: !!calc.aplicaCbs && !pessoa,
-    perc_cbs: pessoa ? 0 : calc.cbsPerc,
-    perc_imposto_demo: calc.demo ? calc.demo.perc : 0,
+    perc_cbs: pessoa ? 0 : (calc.cbsInfoPerc || 0), // com a caixa desmarcada guarda o % só como informação do cálculo alternativo
+    perc_imposto_demo: calc.demo ? calc.demo.perc : (calc.alt ? calc.alt.perc : 0),
     valor_demo: calc.demo ? r2(calc.demo.final) : null,
     perc_desconto: r2(calc.desconto),
     desconto_modo: orcDescontoModo,
@@ -9099,19 +9117,19 @@ function montarDadosProposta(linha, calc, agora, numero, versao) {
     contato: { nome: linha.contato_nome || "", telefone: linha.contato_telefone || "", email: linha.contato_email || "" },
     vendedor: { id: linha.vendedor_id || null, nome: ((listaVendedoresOrc.find((v) => v.id === linha.vendedor_id) || {}).nome) || "" },
     observacoes: String(linha.observacoes || "").trim(),
-    observacoes_itens: [observacaoTeoriaEad(linha), ...observacoesDosItensNaoImpressos(itens), (Number(calc.cbsPerc) || 0) > 0 ? FRASE_REFORMA_TRIBUTARIA : null].filter(Boolean),
+    observacoes_itens: [observacaoTeoriaEad(linha), ...observacoesDosItensNaoImpressos(itens), null /* reforma tributária adiada: a proposta sai sem CBS e sem a frase */].filter(Boolean),
     endereco_transporte: orcTemTransporte(itens) ? enderecoTransporteDoOrcamento(linha, emp) : "",
     centro: { id: ct.id || null, nome: ct.nome || "", cidade: ct.cidade || "", endereco: ct.endereco || "", rodape_pagina: ct.texto_rodape_pagina || "", logotipo_esquerdo: ct.logotipo_esquerdo || null, logotipo_direito: ct.logotipo_direito || null },
     treinamento: { id: tipo.id || null, nome: tipo.nome || "", descricao_impressao: tipo.descricao_impressao || "", rodape: tipo.rodape || "" },
     quantidades: { alunos: calc.q.alunos, turmas: calc.q.turmas, alunos_por_turma: calc.q.alunosPorTurma, localidades: calc.q.localidades, distancia_km: calc.q.distancia },
-    percentuais: { apoio: calc.apoio, margem: calc.margem, imposto: calc.imposto, cbs: calc.cbsPerc || 0, desconto: r2(calc.desconto), desconto_modo: orcDescontoModo },
+    percentuais: { apoio: calc.apoio, margem: calc.margem, imposto: calc.imposto, cbs: 0, desconto: r2(calc.desconto), desconto_modo: orcDescontoModo },
     calculo: {
       custo_turma: r2(calc.custo), valor_turma: r2(calc.valorTurma), valor_total: r2(calc.total), valor_desconto: r2(calc.valorDesc),
       // Todos os valores acima são SEM CBS (inclusive valor_final). Com CBS: subtotal_sem_cbs + valor_cbs = valor_total_cbs.
       valor_final: r2(calc.final), valor_final_turma: r2(calc.finalTurma), valor_final_aluno: r2(calc.finalAluno),
-      aplica_cbs: !!(calc.cbsPerc > 0), perc_cbs: calc.cbsPerc || 0, subtotal_sem_cbs: r2(calc.final), valor_cbs: calc.valorCbs || 0, valor_total_cbs: r2(calc.totalCbs),
+      aplica_cbs: false, perc_cbs: 0, subtotal_sem_cbs: r2(calc.final), valor_cbs: 0, valor_total_cbs: r2(calc.final),
       // Demonstrativo (só informativo na proposta): valor sem CBS, calculado com o imposto antigo.
-      demo_sem_cbs: calc.demo ? { perc_imposto: calc.demo.perc, valor_turma: r2(calc.demo.valorTurma), valor_final: r2(calc.demo.final) } : null,
+      demo_sem_cbs: null,
       margem_final_valor: r2(calc.margemTurma), margem_final_perc: r2(calc.margemPerc), requer_aprovacao_gestor: calc.precisaAprovacao,
       margem_minima_perc: calc.minPerc, margem_minima_valor: r2(calc.minValor),
     },
@@ -9126,7 +9144,7 @@ function montarDadosProposta(linha, calc, agora, numero, versao) {
         : lista;
     })(),
     prazo_pagamento: prazo ? prazo.descricao : "",
-    parcelas: parcelasDaProposta(prazo, r2(calc.totalCbs)),
+    parcelas: parcelasDaProposta(prazo, r2(calc.final)),
     validade_dias: dias, validade_ate: formatarData(ate),
     data_impressao: formatarData(agora),
   };
@@ -9194,6 +9212,7 @@ async function gerarPropostaOrcamento() {
   const dias = Math.floor(Number($("orc-validade-dias").value) || 0);
   if (!(dias >= 1)) return orcFalha(1, "Informe a validade da proposta em dias.");
   const previa = calcularOrcamento();
+  if (!previa.pessoa && previa.aplicaCbs) return orcFalha(2, "A caixa “Aplica CBS” está marcada. Com a reforma tributária adiada, a proposta sai só com o cálculo sem CBS: desmarque a caixa (o valor é recalculado) antes de gerar.");
   if (previa.pessoa) {
     if (!(previa.q.alunos >= 1)) return orcFalha(2, "Informe a quantidade de participantes para gerar a proposta.");
     if (!(previa.valorPessoa > 0)) return orcFalha(2, "Informe o valor por pessoa para gerar a proposta.");
@@ -9795,6 +9814,7 @@ async function gerarPreviaProposta() {
     if (!(calc.q.alunos >= 1)) return orcFalha(2, "Informe a quantidade de participantes para gerar a prévia.");
     if (!(calc.valorPessoa > 0)) return orcFalha(2, "Informe o valor por pessoa para gerar a prévia.");
   } else {
+    if (calc.aplicaCbs) return orcFalha(2, "A caixa “Aplica CBS” está marcada. Com a reforma tributária adiada, a proposta sai só com o cálculo sem CBS: desmarque a caixa (o valor é recalculado) antes de gerar.");
     if (!calc.itens.length || !calc.valido) return orcFalha(2, "Não há cálculo válido para gerar a prévia.");
     if (itensParaImpressaoProposta(calc.itens.map((i) => i.l)).length === 0) return orcFalha(2, "Marque ao menos um item do cálculo para imprimir (coluna “Imprime”), com descrição para impressão.");
   }
