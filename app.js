@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.20 · 22/12/2026";
+const APP_VERSAO = "Prod 2.22 · 22/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -7132,6 +7132,16 @@ const lerAprovPrevia = (o) => (o && o.aprovacao_margem_em
   ? { em: o.aprovacao_margem_em, por: o.aprovacao_margem_por || "", por_id: o.aprovacao_margem_por_id || null, justificativa: o.aprovacao_margem_justificativa || "", valor_final: Number(o.aprovacao_margem_valor_final), margem_valor: Number(o.aprovacao_margem_margem_valor) }
   : null);
 let orcPropostaTravada = false; // há proposta gerada e o cálculo está bloqueado até acionar "Nova proposta"
+// Aprovação do orçamento (v2.21): só o termo de reserva aprova; orçamento aprovado só é alterado depois que o gestor reabre.
+const ORC_APROVADO_RE = (s) => /^Aprovado/.test(s || "") || s === "Concluído";
+let orcStatusGravado = "Aberto";   // status que está gravado no banco (o seletor da tela pode mudar antes de salvar)
+let orcAprovadoEm = null;          // data de aprovação gravada
+let orcAprovInfo = { termos: [], reaberturas: [], adicionais: [] };
+const orcAprovadoTravado = () => !!editandoOrcamentoId && orcCom() === "fechada" && ORC_APROVADO_RE(orcStatusGravado);
+// colunas de valor/quantidade que o banco não deixa alterar num orçamento aprovado (o salvamento não as envia)
+const ORC_CAMPOS_VALOR = ["qtd_turmas", "qtd_alunos", "qtd_alunos_por_turma", "qtd_localidades", "perc_apoio", "perc_margem", "perc_imposto", "perc_desconto", "custo_turma", "valor_turma", "valor_total", "valor_desconto",
+  "valor_final", "valor_por_aluno", "valor_final_aluno", "desconto_modo", "margem_final_valor", "margem_final_perc", "margem_minima_perc", "margem_minima_valor", "requer_aprovacao_gestor", "calculado_em", "aplica_cbs", "perc_cbs",
+  "valor_subtotal", "valor_cbs", "valor_total_cbs", "perc_imposto_demo", "valor_demo", "tipo_treinamento_id", "necessita_dois_instrutores", "valor_pessoa", "empresa_id", "distancia_km"];
 let orcPrazosPagamento = []; // cadastro de prazos de pagamento (ativos)
 let orcValidadeManual = false; // usuário digitou a validade; não sobrescreve com o padrão do treinamento
 let orcGerandoProposta = false;
@@ -8117,6 +8127,7 @@ async function abrirNovoOrcamento() {
   orcValidadeManual = false;
   orcPreencherPrazos(null);
   $("orc-status").value = "Aberto";
+  orcStatusGravado = "Aberto"; orcAprovadoEm = null; orcAprovInfo = { termos: [], reaberturas: [], adicionais: [] };
   $("orc-observacoes").value = "";
   $("orc-observacao-ct").value = "";
   $("orc-endereco-transporte").value = ""; $("orc-endereco-transporte").dataset.auto = "0";
@@ -8185,6 +8196,7 @@ async function abrirEdicaoOrcamento(id) {
   }
   orcPreencherPrazos(o.prazo_pagamento_id);
   $("orc-status").value = o.status;
+  orcStatusGravado = o.status || "Aberto"; orcAprovadoEm = o.aprovado_em || null; orcAprovInfo = { termos: [], reaberturas: [], adicionais: [] };
   $("orc-observacoes").value = o.observacoes || "";
   $("orc-observacao-ct").value = o.observacao_ct || "";
   $("orc-endereco-transporte").value = o.endereco_transporte || ""; $("orc-endereco-transporte").dataset.auto = "0";
@@ -8228,6 +8240,7 @@ async function abrirEdicaoOrcamento(id) {
     carregarCalculoDoOrcamento(o).finally(() => { orcCalcCarregandoInicial = false; renderizarCalcOrcamento(); }),
     carregarTabelaTurmasOrcamento(id),
     carregarPropostasDoOrcamento(o),
+    orcCarregarAprovacao(id),
   ]);
 }
 
@@ -8377,6 +8390,330 @@ function renderizarDockTurmas(msgVazio) {
 }
 
 
+// ---- Demonstrativo de cálculo por custo (v2.22) — uso interno: tela + PDF ----
+// Cada custo recebe a sua parte do valor cheio da turma (custo do item ÷ custo total). Apoio, margem e imposto saem do valor cheio;
+// o desconto do orçamento (%) incide sobre o valor cheio de cada custo e é subtraído de (margem + apoio).
+function orcDemonstrativoDados() {
+  if (orcModoPessoa()) return { erro: "O demonstrativo por custo vale para orçamento de turma fechada." };
+  const c = calcularOrcamento();
+  if (!c.valido || !c.itens.length || !(c.custo > 0)) return { erro: "Não há cálculo válido: confira os itens de custo e os percentuais." };
+  const turmas = c.q.turmas || 1;
+  const linhas = c.itens.map((i) => {
+    const custo = i.total * turmas;
+    const preco = c.total * (i.total / c.custo);
+    const apoio = preco * c.apoio / 100;
+    const imposto = preco * c.imposto / 100;
+    const margem = preco - custo - apoio - imposto;
+    const desconto = preco * c.desconto / 100;
+    return { item: i.l.item, custo, preco, margem, apoio, desconto, imposto, receita: margem + apoio - desconto };
+  });
+  const soma = (k) => linhas.reduce((s, l) => s + l[k], 0);
+  const tot = { custo: soma("custo"), preco: soma("preco"), margem: soma("margem"), apoio: soma("apoio"), desconto: soma("desconto"), imposto: soma("imposto"), receita: soma("receita") };
+  const emp = empresaSelecionadaOrc();
+  const vend = $("orc-vendedor");
+  const dataIso = $("orc-data").value;
+  const alunos = c.q.alunos || 0;
+  return {
+    numero: $("orc-numero").value.trim() || "novo",
+    cliente: (emp && (emp.nome || emp.nome_fantasia)) || "—",
+    vendedor: (vend && vend.value && vend.options[vend.selectedIndex]?.text) || "—",
+    emissao: dataIso ? dataIso.split("-").reverse().join("/") : "—",
+    turmas, alunos, linhas, tot, perc: { apoio: c.apoio, margem: c.margem, imposto: c.imposto, desconto: c.desconto },
+    valorSemDesconto: c.total, valorComDesconto: c.final,
+    receitaAlunoCheia: alunos ? (tot.margem + tot.apoio) / alunos : 0,
+    receitaAlunoDesc: alunos ? tot.receita / alunos : 0,
+  };
+}
+const DEMO_COLS = [["custo", "Custo"], ["receita", "Margem + apoio − desconto"], ["margem", "Margem"], ["apoio", "Apoio"], ["desconto", "Desconto"], ["imposto", "Imposto"]];
+function orcDemonstrativoHtml(d) {
+  const f = fmtBRL;
+  const cab = (rot, val) => `<div class="rounded-md border border-slate-200 bg-white px-3 py-2"><p class="text-[10px] uppercase tracking-wide text-slate-500">${rot}</p><p class="text-sm font-semibold text-slate-900">${val}</p></div>`;
+  return `<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
+      ${cab("Cliente", escH(d.cliente))}${cab("Vendedor", escH(d.vendedor))}${cab("Data de emissão", escH(d.emissao))}${cab("Turmas · alunos", `${d.turmas} · ${d.alunos}`)}
+      ${cab("Valor final sem desconto", f(d.valorSemDesconto))}${cab("Valor final com desconto", f(d.valorComDesconto))}
+      ${cab("Receita por aluno (margem + apoio)", f(d.receitaAlunoCheia))}${cab("Receita por aluno após o desconto", f(d.receitaAlunoDesc))}
+    </div>
+    <div class="overflow-x-auto rounded-md border border-slate-200 bg-white">
+      <table class="w-full text-xs"><thead><tr class="bg-slate-50 text-slate-500 uppercase tracking-wide text-[10px]"><th class="px-2 py-1.5 text-left">Custo</th>
+        ${DEMO_COLS.map(([, r]) => `<th class="px-2 py-1.5 text-right">${r}</th>`).join("")}</tr></thead>
+        <tbody>${d.linhas.map((l) => `<tr class="border-t border-slate-100"><td class="px-2 py-1">${escH(l.item)}</td>${DEMO_COLS.map(([k]) => `<td class="px-2 py-1 text-right whitespace-nowrap">${f(l[k])}</td>`).join("")}</tr>`).join("")}</tbody>
+        <tfoot><tr class="border-t-2 border-slate-300 bg-slate-50 font-semibold"><td class="px-2 py-1.5">Total</td>${DEMO_COLS.map(([k]) => `<td class="px-2 py-1.5 text-right whitespace-nowrap">${f(d.tot[k])}</td>`).join("")}</tr></tfoot></table>
+    </div>
+    <p class="mt-2 text-[11px] text-slate-500">Valores do orçamento todo (${d.turmas} turma(s)). Apoio ${fmtPercOrc(d.perc.apoio)}, margem ${fmtPercOrc(d.perc.margem)} e imposto ${fmtPercOrc(d.perc.imposto)} calculados sobre o valor cheio de cada custo; desconto de ${fmtPercOrc(d.perc.desconto)} subtraído de (margem + apoio).
+    O imposto é mostrado sobre o valor cheio; no quadro COM/SEM CBS ele incide sobre o valor já com desconto, por isso o total "margem + apoio − desconto" pode ficar um pouco abaixo da margem final do quadro (diferença = imposto % × valor do desconto). Documento de uso interno.</p>`;
+}
+let orcDemoAtual = null;
+$("btn-orc-demonstrativo").addEventListener("click", () => {
+  const d = orcDemonstrativoDados();
+  const corpo = $("orc-demo-corpo");
+  orcDemoAtual = d.erro ? null : d;
+  corpo.innerHTML = d.erro ? `<p class="text-sm text-rose-600">${escH(d.erro)}</p>` : orcDemonstrativoHtml(d);
+  $("orc-demo-titulo").textContent = `Demonstrativo de cálculo${d.numero ? ` — orçamento ${d.numero}` : ""}`;
+  $("btn-orc-demo-pdf").classList.toggle("hidden", !orcDemoAtual);
+  $("modal-orc-demo").classList.remove("hidden");
+});
+$("btn-orc-demo-fechar").addEventListener("click", () => $("modal-orc-demo").classList.add("hidden"));
+$("btn-orc-demo-pdf").addEventListener("click", async () => {
+  const d = orcDemoAtual;
+  if (!d) return;
+  const btn = $("btn-orc-demo-pdf");
+  btn.disabled = true; btn.textContent = "Gerando…";
+  try {
+    const J = await carregarJsPdf();
+    const doc = new J({ unit: "mm", format: "a4", orientation: "landscape" });
+    const W = 297, M = 12, f = fmtBRL;
+    let y = M;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(14);
+    doc.text(`Demonstrativo de cálculo — orçamento ${d.numero}`, M, y + 5); y += 8;
+    doc.setFontSize(8); doc.setFont("helvetica", "normal"); doc.setTextColor(120);
+    doc.text("Documento de uso interno — não enviar ao cliente", M, y + 3); doc.setTextColor(0); y += 8;
+    const blocos = [["Cliente", d.cliente], ["Vendedor", d.vendedor], ["Data de emissão", d.emissao], ["Turmas · alunos", `${d.turmas} · ${d.alunos}`],
+      ["Valor final sem desconto", f(d.valorSemDesconto)], ["Valor final com desconto", f(d.valorComDesconto)],
+      ["Receita por aluno (margem + apoio)", f(d.receitaAlunoCheia)], ["Receita por aluno após o desconto", f(d.receitaAlunoDesc)]];
+    const bw = (W - 2 * M) / 4;
+    blocos.forEach(([r, v], i) => {
+      const x = M + (i % 4) * bw, yy = y + Math.floor(i / 4) * 14;
+      doc.setFontSize(7); doc.setTextColor(110); doc.text(r.toUpperCase(), x, yy + 3);
+      doc.setFontSize(10); doc.setTextColor(0); doc.setFont("helvetica", "bold");
+      doc.text(doc.splitTextToSize(String(v), bw - 4)[0], x, yy + 8); doc.setFont("helvetica", "normal");
+    });
+    y += 32;
+    const larg = [78, 34, 38, 34, 34, 34, 34].map((x) => x * ((W - 2 * M) / 286));
+    const cab = ["Custo", ...DEMO_COLS.map(([, r]) => r)];
+    const desenhaCab = () => {
+      doc.setFillColor(241, 245, 249); doc.rect(M, y, W - 2 * M, 7, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(8);
+      let x = M; cab.forEach((t, i) => { if (i === 0) doc.text(t, x + 1.5, y + 4.7); else doc.text(t, x + larg[i] - 1.5, y + 4.7, { align: "right" }); x += larg[i]; });
+      y += 7; doc.setFont("helvetica", "normal");
+    };
+    desenhaCab();
+    const linha = (nome, vals, negrito) => {
+      if (y > 190) { doc.addPage(); y = M; desenhaCab(); }
+      if (negrito) { doc.setFont("helvetica", "bold"); doc.setDrawColor(150); doc.line(M, y, W - M, y); }
+      else { doc.setDrawColor(226, 232, 240); doc.line(M, y, W - M, y); }
+      doc.setFontSize(8);
+      doc.text(doc.splitTextToSize(nome, larg[0] - 3)[0], M + 1.5, y + 4.6);
+      let x = M + larg[0]; vals.forEach((v, i) => { doc.text(f(v), x + larg[i + 1] - 1.5, y + 4.6, { align: "right" }); x += larg[i + 1]; });
+      y += 6.5; doc.setFont("helvetica", "normal");
+    };
+    d.linhas.forEach((l) => linha(l.item, DEMO_COLS.map(([k]) => l[k]), false));
+    linha("Total", DEMO_COLS.map(([k]) => d.tot[k]), true);
+    y += 5;
+    doc.setFontSize(7); doc.setTextColor(100);
+    const nota = `Valores do orçamento todo (${d.turmas} turma(s)). Apoio ${fmtPercOrc(d.perc.apoio)}, margem ${fmtPercOrc(d.perc.margem)} e imposto ${fmtPercOrc(d.perc.imposto)} calculados sobre o valor cheio de cada custo; desconto de ${fmtPercOrc(d.perc.desconto)} subtraído de (margem + apoio). O imposto é mostrado sobre o valor cheio; no quadro COM/SEM CBS ele incide sobre o valor já com desconto, por isso o total "margem + apoio − desconto" pode ficar um pouco abaixo da margem final do quadro (diferença = imposto % × valor do desconto).`;
+    doc.text(doc.splitTextToSize(nota, W - 2 * M), M, y);
+    baixarBlobArquivo(doc.output("blob"), `Demonstrativo orcamento ${d.numero}.pdf`);
+  } catch (e) {
+    $("orc-demo-corpo").insertAdjacentHTML("afterbegin", `<p class="mb-2 text-sm text-rose-600">Não foi possível gerar o PDF: ${escH(e?.message || "erro desconhecido")}</p>`);
+  } finally {
+    btn.disabled = false; btn.textContent = "⬇ Baixar PDF";
+  }
+});
+
+// ---- Aprovação do orçamento por termo de reserva (v2.21) ----
+// O orçamento só vira Aprovado com o upload do termo de reserva (PDF) + data de aprovação; o card do Bitrix vai para "Negócios Fechados".
+// Orçamento aprovado só é alterado depois que o gestor reabre (com motivo); ao reabrir, o card volta para "Termo de Reserva" e o
+// orçamento fica Aberto até o novo termo ser enviado.
+const orcFmtDataISO = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—");
+const orcTermoVigente = () => (orcAprovInfo.termos || []).find((t) => t.vigente) || null;
+async function orcCarregarAprovacao(orcId) {
+  if (!orcId) return;
+  try {
+    const [t, r, a] = await Promise.all([
+      supabase.from("orcamento_termos_reserva").select("id,versao,arquivo,nome_arquivo,data_aprovacao,origem,vigente,enviado_por,created_at,bitrix_ok,bitrix_detalhe").eq("orcamento_id", orcId).order("versao", { ascending: false }),
+      supabase.from("orcamento_reaberturas").select("id,motivo,reaberto_por,reaberto_em,status_anterior,aprovado_em_anterior,reaprovado_em").eq("orcamento_id", orcId).order("reaberto_em", { ascending: false }),
+      supabase.from("orcamento_turmas_adicionais").select("id,qtd,apos_letra,letras,valor_turma,perc_desconto,valor_turma_liquido,valor_total,criado_por,created_at").eq("orcamento_id", orcId).order("created_at", { ascending: false }),
+    ]);
+    if (editandoOrcamentoId !== orcId) return; // o usuário já abriu outro orçamento
+    orcAprovInfo = { termos: t.data || [], reaberturas: r.data || [], adicionais: a.data || [] };
+  } catch (e) { /* mantém o que já estava */ }
+  orcRenderAprovacao();
+}
+// Seletor de status: só o termo de reserva aprova; orçamento aprovado só sai de "aprovado" pela reabertura do gestor.
+function orcStatusOpcoes() {
+  const sel = $("orc-status");
+  if (!sel) return;
+  const controlado = orcCom() === "fechada" && !orcModoPessoa();
+  const aprovado = ORC_APROVADO_RE(orcStatusGravado);
+  Array.from(sel.options).forEach((op) => {
+    const opAprov = ORC_APROVADO_RE(op.value);
+    op.disabled = controlado && (editandoOrcamentoId ? (aprovado ? !opAprov : opAprov) : opAprov);
+  });
+  // com o orçamento aprovado só se mudam os estágios de agenda/confirmação (continuam Aprovado*)
+  sel.title = controlado ? (aprovado ? "Orçamento aprovado: para sair de 'aprovado' o gestor precisa reabrir o orçamento." : "O orçamento só passa a Aprovado com o upload do termo de reserva.") : "";
+}
+function orcRenderAprovacao() {
+  const faixa = $("orc-aprov-faixa");
+  if (!faixa) return;
+  const salvo = !!editandoOrcamentoId && orcCom() === "fechada" && !orcModoPessoa();
+  orcStatusOpcoes();
+  const btnTermo = $("btn-orc-termo"), btnReab = $("btn-orc-reabrir"), btnBaixar = $("btn-orc-termo-baixar");
+  const resumo = $("orc-adicionais-resumo");
+  if (!salvo) {
+    faixa.classList.add("hidden"); btnTermo.classList.add("hidden"); btnReab.classList.add("hidden");
+    if (resumo) resumo.classList.add("hidden");
+    return;
+  }
+  const aprovado = ORC_APROVADO_RE(orcStatusGravado);
+  const termo = orcTermoVigente();
+  const reab = (orcAprovInfo.reaberturas || []).find((r) => !r.reaprovado_em);
+  const adic = orcAprovInfo.adicionais || [];
+  const adicQtd = adic.reduce((s, x) => s + Number(x.qtd || 0), 0);
+  const adicVal = adic.reduce((s, x) => s + Number(x.valor_total || 0), 0);
+  let cls, texto;
+  if (aprovado) {
+    cls = "bg-emerald-50 border-emerald-200 text-emerald-900";
+    texto = `✔ Aprovado${orcAprovadoEm ? ` em ${orcFmtDataISO(orcAprovadoEm)}` : ""}`
+      + (termo ? ` · termo de reserva v${termo.versao}${termo.origem === "3s" ? " (importado do 3S)" : ""}` : " · sem termo de reserva anexado")
+      + (adicQtd ? ` · ${adicQtd} turma(s) adicional(is): custo adicional de ${fmtBRL(adicVal)} (o valor aprovado não muda)` : "");
+  } else if (reab) {
+    cls = "bg-rose-50 border-rose-200 text-rose-900";
+    texto = `🔓 Reaberto pelo gestor${reab.reaberto_por ? ` (${reab.reaberto_por})` : ""} em ${fmtDataHoraBR(reab.reaberto_em)} — motivo: ${reab.motivo}. Faça as alterações e envie o novo termo de reserva para aprovar de novo.`;
+  } else {
+    cls = "bg-slate-50 border-slate-200 text-slate-700";
+    texto = "Aguardando o termo de reserva (PDF) com a data de aprovação para aprovar o orçamento.";
+  }
+  faixa.className = `flex-none border-b px-4 py-1.5 text-xs ${cls}`;
+  $("orc-aprov-texto").textContent = texto;
+  btnBaixar.classList.toggle("hidden", !termo);
+  btnTermo.classList.toggle("hidden", !(!aprovado || !termo));
+  btnTermo.textContent = aprovado && !termo ? "📎 Anexar termo de reserva" : "📎 Termo de reserva";
+  btnReab.classList.toggle("hidden", !(aprovado && usuarioPodeAprovar()));
+  if (resumo) {
+    if (adicQtd) { resumo.innerHTML = `<b>Turmas adicionais (custo):</b> ${adic.map((x) => `${x.qtd} turma(s) ${x.letras && x.letras.length ? `[${escHtmlOrc(x.letras.join(", "))}]` : ""} × ${fmtBRL(x.valor_turma_liquido)} = ${fmtBRL(x.valor_total)}`).join(" · ")} — total ${fmtBRL(adicVal)}. O valor do orçamento aprovado não foi alterado.`; resumo.classList.remove("hidden"); }
+    else resumo.classList.add("hidden");
+  }
+  if (!$("orc-aprov-hist").classList.contains("hidden")) orcRenderHistAprov();
+}
+function orcRenderHistAprov() {
+  const el = $("orc-aprov-hist");
+  const linhas = [];
+  (orcAprovInfo.termos || []).forEach((t) => linhas.push({ em: t.created_at, txt: `Termo de reserva v${t.versao}${t.vigente ? " (vigente)" : ""} — aprovação em ${orcFmtDataISO(t.data_aprovacao)}${t.origem === "3s" ? " · importado do 3S" : ""}${t.enviado_por ? ` · ${escHtmlOrc(t.enviado_por)}` : ""} — ${escHtmlOrc(t.nome_arquivo || "")}${t.bitrix_ok === false ? ` · <span class="text-rose-700">Bitrix: ${escHtmlOrc(t.bitrix_detalhe || "não atualizado")}</span>` : ""}` }));
+  (orcAprovInfo.reaberturas || []).forEach((r) => linhas.push({ em: r.reaberto_em, txt: `🔓 Reaberto${r.reaberto_por ? ` por ${escHtmlOrc(r.reaberto_por)}` : ""} (estava ${escHtmlOrc(r.status_anterior || "")}) — motivo: ${escHtmlOrc(r.motivo)}${r.reaprovado_em ? ` · reaprovado em ${fmtDataHoraBR(r.reaprovado_em)}` : " · aguardando novo termo"}` }));
+  (orcAprovInfo.adicionais || []).forEach((a) => linhas.push({ em: a.created_at, txt: `＋ ${a.qtd} turma(s) adicional(is)${a.letras && a.letras.length ? ` [${escHtmlOrc(a.letras.join(", "))}]` : ""} — ${fmtBRL(a.valor_total)}${a.criado_por ? ` · ${escHtmlOrc(a.criado_por)}` : ""}` }));
+  linhas.sort((a, b) => String(b.em).localeCompare(String(a.em)));
+  el.innerHTML = linhas.length ? linhas.map((l) => `<div class="py-0.5"><span class="text-slate-500">${fmtDataHoraBR(l.em)}</span> · ${l.txt}</div>`).join("") : `<div class="text-slate-500">Sem registros de aprovação ainda.</div>`;
+}
+function orcMsgAprov(msg, ok = true) {
+  const el = $("orc-aprov-msg");
+  el.textContent = msg;
+  el.className = `font-medium ${ok ? "text-emerald-800" : "text-rose-700"}`;
+}
+async function orcChamarBitrixAprovacao(corpo) {
+  try {
+    const resp = await fetch(`${SUPABASE_URL}/functions/v1/bitrix-aprovacao`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${await tokenAtualFuncoes()}` },
+      body: JSON.stringify(corpo),
+    });
+    return await resp.json().catch(() => ({ ok: false, erro: `Resposta inválida (${resp.status})` }));
+  } catch (e) { return { ok: false, erro: e?.message || "falha de rede" }; }
+}
+function orcTextoBitrix(r, acao) {
+  if (!r || r.ok === false) return `Bitrix não atualizado: ${r?.erro || r?.aviso || "erro"}. Mova o card manualmente.`;
+  if (r.movido === false) return r.motivo === "sem_vinculo" ? "Sem negócio do Bitrix vinculado: nada a mover." : r.motivo === "funil_sem_mapa" ? "Funil do Bitrix sem mapeamento de etapas: mova o card manualmente." : (r.aviso || "");
+  return `Card do Bitrix movido para "${r.fase || (acao === "aprovar" ? "Negócios Fechados" : "Termo de Reserva")}"${r.anexo === false ? " (termo não anexado ao card)" : ""}.`;
+}
+$("btn-orc-termo").addEventListener("click", () => {
+  $("orc-termo-erro").classList.add("hidden");
+  $("orc-termo-arquivo").value = "";
+  $("orc-termo-data").value = "";
+  $("orc-termo-data").max = new Date().toISOString().slice(0, 10);
+  $("orc-reab-painel").classList.add("hidden");
+  $("orc-termo-painel").classList.remove("hidden");
+  $("btn-orc-termo-confirmar").textContent = ORC_APROVADO_RE(orcStatusGravado) ? "Anexar termo" : "Aprovar orçamento";
+});
+$("btn-orc-termo-cancelar").addEventListener("click", () => $("orc-termo-painel").classList.add("hidden"));
+$("btn-orc-termo-confirmar").addEventListener("click", async () => {
+  const erro = (m) => { const e = $("orc-termo-erro"); e.textContent = m; e.classList.remove("hidden"); };
+  $("orc-termo-erro").classList.add("hidden");
+  if (!editandoOrcamentoId) return erro("Salve o orçamento antes de enviar o termo de reserva.");
+  if (orcEditorSujo) return erro("Há alterações não salvas neste orçamento. Salve o orçamento e tente de novo.");
+  const arq = $("orc-termo-arquivo").files[0];
+  const data = $("orc-termo-data").value;
+  if (!arq) return erro("Selecione o arquivo do termo de reserva (PDF).");
+  if (!/\.pdf$/i.test(arq.name) && arq.type !== "application/pdf") return erro("O termo de reserva precisa ser um arquivo PDF.");
+  if (arq.size > 25 * 1024 * 1024) return erro("O PDF passa de 25 MB.");
+  if (!data) return erro("Informe a data de aprovação.");
+  if (data > new Date().toISOString().slice(0, 10)) return erro("A data de aprovação não pode ser futura.");
+  const orcId = editandoOrcamentoId;
+  const eraAprovado = ORC_APROVADO_RE(orcStatusGravado);
+  const btn = $("btn-orc-termo-confirmar");
+  const rot = btn.textContent;
+  btn.disabled = true; btn.textContent = "Enviando…";
+  try {
+    const caminho = `${orcId}/termo-${Date.now()}.pdf`;
+    const up = await supabase.storage.from("termos-reserva").upload(caminho, arq, { contentType: "application/pdf", upsert: false });
+    if (up.error) return erro(`Não foi possível enviar o arquivo: ${up.error.message}`);
+    const { data: r, error } = await supabase.rpc("registrar_termo_reserva", { p_orc: orcId, p_arquivo: caminho, p_nome: arq.name, p_data: data });
+    if (error) { await supabase.storage.from("termos-reserva").remove([caminho]); return erro(error.message || "Não foi possível registrar o termo."); }
+    if (editandoOrcamentoId !== orcId) return;
+    if (r && r.aprovou) { orcStatusGravado = "Aprovado"; $("orc-status").value = "Aprovado"; }
+    orcAprovadoEm = data;
+    $("orc-termo-painel").classList.add("hidden");
+    await orcCarregarAprovacao(orcId);
+    orcPropostaTravada = !!propostaVigente() || orcAprovadoTravado();
+    orcAtualizarModoProposta();
+    renderizarCalcOrcamento();
+    orcMsgAprov("Termo registrado.", true);
+    if (r && r.aprovou && !eraAprovado) {
+      const b = await orcChamarBitrixAprovacao({ orc_id: orcId, acao: "aprovar", termo_id: r.termo_id });
+      orcMsgAprov(`Orçamento aprovado. ${orcTextoBitrix(b, "aprovar")}`, b && b.ok !== false);
+      await orcCarregarAprovacao(orcId);
+    } else orcMsgAprov("Termo anexado ao orçamento aprovado.", true);
+    carregarPaginaOrcamentos();
+  } finally {
+    btn.disabled = false; btn.textContent = rot;
+  }
+});
+$("btn-orc-reabrir").addEventListener("click", () => {
+  $("orc-reab-erro").classList.add("hidden");
+  $("orc-reab-motivo").value = "";
+  $("orc-termo-painel").classList.add("hidden");
+  $("orc-reab-painel").classList.remove("hidden");
+});
+$("btn-orc-reab-cancelar").addEventListener("click", () => $("orc-reab-painel").classList.add("hidden"));
+$("btn-orc-reab-confirmar").addEventListener("click", async () => {
+  const erro = (m) => { const e = $("orc-reab-erro"); e.textContent = m; e.classList.remove("hidden"); };
+  $("orc-reab-erro").classList.add("hidden");
+  const motivo = $("orc-reab-motivo").value.trim();
+  if (motivo.length < 5) return erro("Informe o motivo da reabertura (mínimo 5 caracteres).");
+  if (!usuarioPodeAprovar()) return erro("Somente o gestor (aprovador comercial) ou o administrador pode reabrir um orçamento aprovado.");
+  const orcId = editandoOrcamentoId;
+  const btn = $("btn-orc-reab-confirmar");
+  btn.disabled = true; btn.textContent = "Reabrindo…";
+  try {
+    const { error } = await supabase.rpc("reabrir_orcamento", { p_orc: orcId, p_motivo: motivo });
+    if (error) return erro(error.message || "Não foi possível reabrir o orçamento.");
+    if (editandoOrcamentoId !== orcId) return;
+    orcStatusGravado = "Aberto"; $("orc-status").value = "Aberto";
+    $("orc-reab-painel").classList.add("hidden");
+    await orcCarregarAprovacao(orcId);
+    orcPropostaTravada = !!propostaVigente();
+    orcAtualizarModoProposta();
+    renderizarCalcOrcamento();
+    orcMsgAprov("Orçamento reaberto para alteração.", true);
+    const b = await orcChamarBitrixAprovacao({ orc_id: orcId, acao: "reabrir", motivo });
+    orcMsgAprov(`Orçamento reaberto. ${orcTextoBitrix(b, "reabrir")}`, b && b.ok !== false);
+    carregarPaginaOrcamentos();
+  } finally {
+    btn.disabled = false; btn.textContent = "Reabrir orçamento";
+  }
+});
+$("btn-orc-termo-baixar").addEventListener("click", async () => {
+  const t = orcTermoVigente();
+  if (!t) return;
+  const { data, error } = await supabase.storage.from("termos-reserva").createSignedUrl(t.arquivo, 120, { download: t.nome_arquivo || true });
+  if (error || !data?.signedUrl) return orcMsgAprov(`Não foi possível baixar o termo: ${error?.message || "arquivo não encontrado"}`, false);
+  window.open(data.signedUrl, "_blank");
+});
+$("btn-orc-aprov-hist").addEventListener("click", () => {
+  const h = $("orc-aprov-hist");
+  h.classList.toggle("hidden");
+  if (!h.classList.contains("hidden")) orcRenderHistAprov();
+});
+$("orc-status").addEventListener("focus", orcStatusOpcoes);
+
 // ---- Acrescentar turmas ao orçamento (no final ou entre turmas já criadas) ----
 // As turmas seguintes são reclassificadas (B→D…) e as novas ocupam as letras liberadas; a quantidade de turmas e o total de alunos sobem
 // (alunos por turma se mantém) e o cálculo do orçamento é gravado de novo.
@@ -8398,9 +8735,10 @@ function orcAcrPrevia() {
   const novas = Array.from({ length: qtd }, (_, i) => orcIdxLetra(ref + 1 + i));
   const mudam = letras.filter((l) => orcLetraIdx(l) > ref).map((l) => `${l}→${orcIdxLetra(orcLetraIdx(l) + qtd)}`);
   const dias = (orcTurmasGrupos.find((g) => g.letra === (pos || letras[letras.length - 1])) || { linhas: [] }).linhas.length || 1;
+  const aprovTrav = orcAprovadoTravado();
   el.innerHTML = `Serão criadas ${qtd} turma(s): <b>${novas.join(", ")}</b>${dias > 1 ? ` (cada uma com ${dias} dias)` : ""}, sem data e sem instrutor. `
     + (mudam.length ? `As turmas seguintes mudam de letra: <b>${mudam.length > 12 ? mudam.slice(0, 6).join(", ") + " … " + mudam.slice(-3).join(", ") : mudam.join(", ")}</b>. ` : "")
-    + `O orçamento passa para ${(Number($("orc-qtd-turmas").value) || 0) + qtd} turmas e ${(Number($("orc-qtd-alunos").value) || 0) + qtd * (Number($("orc-qtd-alunos-turma").value) || 0)} alunos, e o valor é recalculado.`;
+    + (aprovTrav ? `Orçamento aprovado: o valor aprovado <b>não muda</b>; as turmas entram como <b>custo de turmas adicionais</b> (valor da turma, já com o desconto do orçamento).` : `O orçamento passa para ${(Number($("orc-qtd-turmas").value) || 0) + qtd} turmas e ${(Number($("orc-qtd-alunos").value) || 0) + qtd * (Number($("orc-qtd-alunos-turma").value) || 0)} alunos, e o valor é recalculado.`);
 }
 $("btn-orc-acrescentar-turmas").addEventListener("click", () => {
   const letras = orcAcrLetras();
@@ -8425,6 +8763,14 @@ $("btn-orc-acr-confirmar").addEventListener("click", async () => {
   try {
     const { data, error } = await supabase.rpc("acrescentar_turmas_orcamento", { p_orc: editandoOrcamentoId, p_qtd: qtd, p_apos: $("orc-acr-pos").value || null });
     if (error) return erro(error.message || "Não foi possível acrescentar as turmas.");
+    if (data.adicional) {
+      // orçamento aprovado: o valor aprovado não muda; as turmas entram como custo de turmas adicionais
+      $("orc-acr-painel").classList.add("hidden");
+      await carregarTabelaTurmasOrcamento(editandoOrcamentoId);
+      await orcCarregarAprovacao(editandoOrcamentoId);
+      orcMsgAprov(`${qtd} turma(s) adicional(is) acrescentada(s): custo adicional de ${fmtBRL(data.valor_total_adicional)} (${fmtBRL(data.valor_turma_liquido)} por turma). O valor aprovado não mudou.`, true);
+      return;
+    }
     $("orc-qtd-turmas").value = data.qtd_turmas;
     $("orc-qtd-alunos").value = data.qtd_alunos;
     recalcularOrcamentoTela();
@@ -8472,14 +8818,16 @@ async function salvarOrcamento(opts = {}) {
   if (orcUsaDistancia(orcLinhasCalc) && !(orcDistanciaDigitada() > 0)) return orcFalha(1, "Este treinamento tem item calculado por distância: informe a distância do cliente até o Centro de Treinamento, em km.");
   const qtdAlunos = Math.floor(Number($("orc-qtd-alunos").value) || 0);
   if (qtdAlunos < 1) return orcFalha(1, "Informe a quantidade de alunos (mínimo 1).");
-  if (orcCalcPendentes > 0) return orcFalha(2, "Aguarde: os itens de custo ainda estão sendo carregados.");
-  if (orcCalcErro) return orcFalha(2, orcCalcErro);
+  // orçamento aprovado: os valores ficam como foram aprovados (não são recalculados nem enviados ao banco)
+  const travadoAprov = orcAprovadoTravado();
+  if (!travadoAprov && orcCalcPendentes > 0) return orcFalha(2, "Aguarde: os itens de custo ainda estão sendo carregados.");
+  if (!travadoAprov && orcCalcErro) return orcFalha(2, orcCalcErro);
   const calc = calcularOrcamento();
-  if (calc.descontoInvalido) return orcFalha(2, "O desconto não pode ser maior que o total do orçamento.");
-  for (const [v, rot] of [[calc.apoio, "% de apoio"], [calc.margem, "% de margem"], [calc.imposto, "% de imposto"], [calc.desconto, "% de desconto"]]) {
+  if (!travadoAprov && calc.descontoInvalido) return orcFalha(2, "O desconto não pode ser maior que o total do orçamento.");
+  if (!travadoAprov) for (const [v, rot] of [[calc.apoio, "% de apoio"], [calc.margem, "% de margem"], [calc.imposto, "% de imposto"], [calc.desconto, "% de desconto"]]) {
     if (!(v >= 0 && v <= 100)) return orcFalha(2, `${rot}: informe um valor entre 0 e 100.`);
   }
-  if (orcLinhasCalc.length && !calc.valido) return orcFalha(2, "No cálculo, a soma de apoio, margem e imposto precisa ser menor que 100%.");
+  if (!travadoAprov && orcLinhasCalc.length && !calc.valido) return orcFalha(2, "No cálculo, a soma de apoio, margem e imposto precisa ser menor que 100%.");
 
   const teoriaInCompany = $("orc-formato-teoria").value === "InCompany";
   const praticaInCompany = $("orc-formato-pratica").value === "InCompany";
@@ -8608,6 +8956,7 @@ async function salvarOrcamento(opts = {}) {
     endereco_pratica_latitude: enderecoPratica.latitude,
     endereco_pratica_longitude: enderecoPratica.longitude,
   };
+  if (travadoAprov) ORC_CAMPOS_VALOR.forEach((k) => { delete payload[k]; }); // valores aprovados não mudam
   const vinculoBx = camposVinculoBitrixOrc();
   if (vinculoBx.erro) return orcFalha(1, vinculoBx.erro);
   Object.assign(payload, vinculoBx.campos);
@@ -8647,10 +8996,13 @@ async function salvarOrcamento(opts = {}) {
   // Grava as linhas do cálculo (itens de custo copiados do treinamento, com os valores deste orçamento).
   const eraNovo = !editandoOrcamentoId;
   let erroCalculo = null;
+  orcStatusGravado = linha.status || orcStatusGravado;
   try {
-    await salvarLinhasCalculoOrcamento(linha.id, calc);
-    orcCalcOrigem = orcLinhasCalc.length ? "salvo" : "vazio";
-    orcCalcSalvoEm = linha.calculado_em || null;
+    if (!travadoAprov) {
+      await salvarLinhasCalculoOrcamento(linha.id, calc);
+      orcCalcOrigem = orcLinhasCalc.length ? "salvo" : "vazio";
+      orcCalcSalvoEm = linha.calculado_em || null;
+    }
   } catch (e) {
     erroCalculo = e?.message || "erro desconhecido";
   }
@@ -8762,7 +9114,7 @@ async function carregarPropostasDoOrcamento(o) {
     mostrarErro("orc-form-erro", "Não foi possível carregar as propostas deste orçamento: " + (error.message || "erro desconhecido"));
   } else {
     orcPropostas = data || [];
-    orcPropostaTravada = !!propostaVigente();
+    orcPropostaTravada = !!propostaVigente() || orcAprovadoTravado();
   }
   orcAtualizarModoProposta();
   renderizarCalcOrcamento();
@@ -8770,9 +9122,13 @@ async function carregarPropostasDoOrcamento(o) {
 
 function orcAtualizarModoProposta() {
   const tem = orcPropostas.length > 0;
-  const trav = orcPropostaTravada;
-  $("btn-orc-nova-proposta").classList.toggle("hidden", !(editandoOrcamentoId && trav));
+  const aprovTrav = orcAprovadoTravado();
+  const trav = orcPropostaTravada || aprovTrav;
+  $("orc-empresa").disabled = aprovTrav;
+  orcRenderAprovacao();
+  $("btn-orc-nova-proposta").classList.toggle("hidden", !(editandoOrcamentoId && trav) || aprovTrav);
   $("btn-orc-proposta-bitrix").classList.toggle("hidden", !(editandoOrcamentoId && trav));
+  $("btn-orc-demonstrativo").classList.toggle("hidden", !(orcCom() === "fechada" && !orcModoPessoa()));
   $("btn-orc-gerar-proposta").classList.toggle("hidden", trav);
   $("btn-orc-previa").classList.toggle("hidden", trav);
   $("btn-orc-gerar-proposta").disabled = orcGerandoProposta;
@@ -9015,7 +9371,7 @@ $("btn-neg-confirmar").addEventListener("click", async () => {
     if (error) throw error;
     if (!data) throw new Error("a proposta já não está válida — recarregue o orçamento");
     orcPropostas = orcPropostas.map((p) => (p.id === v.id ? { ...p, ...data } : p));
-    orcPropostaTravada = !!propostaVigente();
+    orcPropostaTravada = !!propostaVigente() || orcAprovadoTravado();
     // 4) entrega dos arquivos
     baixarBlobArquivo(blobInvalida, `Proposta ${prop.numero} - INVALIDA.pdf`);
     setTimeout(() => baixarBlobArquivo(blobDossie, `Proposta ${prop.numero} - Calculo e justificativa (protegido).pdf`), 700);

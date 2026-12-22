@@ -2201,6 +2201,19 @@
     </div>
   </div>
 
+  <!-- Demonstrativo de cálculo por custo (uso interno) -->
+  <div id="modal-orc-demo" class="hidden fixed inset-0 z-50 flex items-start justify-center bg-slate-900/50 p-4 overflow-y-auto">
+    <div class="w-full max-w-5xl rounded-lg bg-slate-50 shadow-xl">
+      <div class="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-2 rounded-t-lg">
+        <h3 id="orc-demo-titulo" class="font-serif text-lg text-slate-900">Demonstrativo de cálculo</h3>
+        <span class="flex-1"></span>
+        <button type="button" id="btn-orc-demo-pdf" class="px-3 py-1.5 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md">⬇ Baixar PDF</button>
+        <button type="button" id="btn-orc-demo-fechar" class="px-3 py-1.5 text-sm font-medium text-slate-600 border border-slate-300 rounded-md hover:bg-slate-50">Fechar</button>
+      </div>
+      <div id="orc-demo-corpo" class="p-4"></div>
+    </div>
+  </div>
+
   <!-- Painel: Orçamento -->
   <div id="painel-orcamento"class="hidden fixed left-0 right-0 bottom-0 z-40 flex flex-col bg-slate-100" style="top:0">
     <!-- Cabeçalho do orçamento -->
@@ -2210,7 +2223,10 @@
       <span id="orc-tag-calculo" class="hidden text-[11px] px-2 py-0.5 rounded-full"></span>
       <span id="orc-tag-aprovacao" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700"></span>
       <span class="flex-1"></span>
+      <button id="btn-orc-termo" class="hidden px-3 py-1.5 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-md" title="Envie o termo de reserva (PDF) e informe a data de aprovação: o orçamento passa a Aprovado e o card do Bitrix vai para Negócios Fechados">📎 Termo de reserva</button>
+      <button id="btn-orc-reabrir" class="hidden px-3 py-1.5 text-sm font-medium text-rose-700 bg-rose-50 border border-rose-300 rounded-md hover:bg-rose-100" title="Somente o gestor: libera o orçamento aprovado para alteração (informe o motivo)">🔓 Reabrir orçamento</button>
       <button id="btn-orc-nova-proposta" class="hidden px-3 py-1.5 text-sm font-medium text-amber-800 bg-amber-50 border border-amber-300 rounded-md hover:bg-amber-100">✎ Nova negociação</button>
+      <button id="btn-orc-demonstrativo" class="hidden px-3 py-1.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50" title="Demonstrativo do cálculo por custo (uso interno): margem, apoio, desconto e imposto de cada custo">📊 Demonstrativo</button>
       <button id="btn-orc-previa" class="hidden px-3 py-1.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50" title="Gera um PDF de rascunho com a marca d'água EM ELABORAÇÃO (não grava proposta)">👁 Prévia</button>
       <button id="btn-orc-gerar-proposta" class="hidden px-3 py-1.5 text-sm font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-md">📄 Gerar proposta</button>
       <button id="btn-cancelar-painel-orcamento" class="px-4 py-1.5 text-sm font-medium text-slate-600 border border-slate-300 rounded-md hover:bg-slate-50">Fechar</button>
@@ -2230,6 +2246,38 @@
         <button type="button" id="btn-orc-proposta-hist" class="underline hover:text-amber-700">Histórico de propostas</button>
       </div>
       <div id="orc-proposta-hist" class="hidden mt-1.5 max-h-40 overflow-y-auto border-t border-amber-200 pt-1.5"></div>
+    </div>
+    <!-- Aprovação do orçamento: termo de reserva, reabertura pelo gestor e turmas adicionais -->
+    <div id="orc-aprov-faixa" class="hidden flex-none border-b px-4 py-1.5 text-xs">
+      <div class="flex items-center gap-x-3 gap-y-1 flex-wrap">
+        <span id="orc-aprov-texto" class="font-medium"></span>
+        <span id="orc-aprov-msg" class="hidden font-medium"></span>
+        <span class="flex-1"></span>
+        <button type="button" id="btn-orc-termo-baixar" class="hidden underline hover:opacity-70">⬇ Baixar termo de reserva</button>
+        <button type="button" id="btn-orc-aprov-hist" class="underline hover:opacity-70">Histórico</button>
+      </div>
+      <div id="orc-termo-painel" class="hidden mt-2 border-t border-emerald-200 pt-2">
+        <div class="flex items-end gap-2 flex-wrap">
+          <label class="text-[10px] font-medium text-slate-600 uppercase tracking-wide">Termo de reserva (PDF)
+            <input id="orc-termo-arquivo" type="file" accept="application/pdf,.pdf" class="mt-0.5 block text-xs bg-white border border-slate-300 rounded-md px-2 py-1" /></label>
+          <label class="text-[10px] font-medium text-slate-600 uppercase tracking-wide">Data de aprovação
+            <input id="orc-termo-data" type="date" class="mt-0.5 block text-xs bg-white border border-slate-300 rounded-md px-2 py-1" /></label>
+          <button type="button" id="btn-orc-termo-confirmar" class="px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-md">Aprovar orçamento</button>
+          <button type="button" id="btn-orc-termo-cancelar" class="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-300 rounded-md hover:bg-white">Cancelar</button>
+        </div>
+        <p id="orc-termo-erro" class="hidden mt-1 text-rose-600 font-medium"></p>
+      </div>
+      <div id="orc-reab-painel" class="hidden mt-2 border-t border-rose-200 pt-2">
+        <label class="text-[10px] font-medium text-slate-600 uppercase tracking-wide">Motivo da reabertura (obrigatório)
+          <textarea id="orc-reab-motivo" rows="2" class="mt-0.5 block w-full max-w-xl text-xs bg-white border border-slate-300 rounded-md px-2 py-1" placeholder="Por que este orçamento aprovado precisa ser alterado?"></textarea></label>
+        <div class="mt-1.5 flex items-center gap-2 flex-wrap">
+          <button type="button" id="btn-orc-reab-confirmar" class="px-3 py-1.5 text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-md">Reabrir orçamento</button>
+          <button type="button" id="btn-orc-reab-cancelar" class="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-300 rounded-md hover:bg-white">Cancelar</button>
+          <span class="text-[11px] text-slate-500">O status volta para Aberto e o card do Bitrix para “Termo de Reserva”. Para aprovar de novo é preciso enviar um novo termo.</span>
+        </div>
+        <p id="orc-reab-erro" class="hidden mt-1 text-rose-600 font-medium"></p>
+      </div>
+      <div id="orc-aprov-hist" class="hidden mt-1.5 max-h-48 overflow-y-auto border-t border-slate-300 pt-1.5"></div>
     </div>
 
     <!-- Abas do orçamento -->
@@ -2622,6 +2670,7 @@
             <button type="button" id="btn-orc-acrescentar-turmas" class="orc-so-fechada hidden text-xs border border-amber-300 bg-amber-50 rounded-md px-2.5 py-0.5 text-amber-800 hover:bg-amber-100">＋ Acrescentar turmas</button>
             <span id="orc-turmas-nota" class="ml-auto text-[11px] text-slate-500"></span>
           </div>
+          <div id="orc-adicionais-resumo" class="orc-so-fechada hidden px-3 py-1 text-[11px] text-amber-900 bg-amber-50 border-b border-amber-100"></div>
           <div id="orc-acr-painel" class="orc-so-fechada hidden px-3 py-2 border-b border-amber-200 bg-amber-50 text-xs">
             <div class="flex items-end gap-3 flex-wrap">
               <div><label class="block text-[10px] font-medium text-slate-500 uppercase tracking-wide" for="orc-acr-qtd">Quantidade de turmas</label><input id="orc-acr-qtd" type="number" min="1" max="100" step="1" value="1" class="mt-0.5 w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm" /></div>
@@ -3106,6 +3155,6 @@
     <div id="vp-modal-corpo" class="mt-3"></div>
   </div>
 </div>
-<script src="app.js?v=20261222a"></script>
+<script src="app.js?v=20261222c"></script>
 </body>
 </html>
