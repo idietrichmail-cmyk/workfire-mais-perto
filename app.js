@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.19 · 21/12/2026";
+const APP_VERSAO = "Prod 2.20 · 22/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -8290,6 +8290,14 @@ async function carregarTabelaTurmasOrcamento(orcamentoId) {
   }
 }
 
+// O campo de data forma uma data válida já no 1º dígito do ano (0002, 0020, 0202): só vale quando o ano está entre 2000 e 2100.
+function dataComAnoValido(v) {
+  const m = /^(\d{4})-\d{2}-\d{2}$/.exec(String(v || ""));
+  if (!m) return false;
+  const ano = Number(m[1]);
+  return ano >= 2000 && ano <= 2100;
+}
+
 const ORC_TURMAS_TAMANHO_PAGINA = 10;
 let orcTurmasPagina = 1;
 const orcTurmasListaPlana = () => orcTurmasGrupos.flatMap((g) => g.linhas);
@@ -8297,6 +8305,7 @@ const orcTurmasListaPlana = () => orcTurmasGrupos.flatMap((g) => g.linhas);
 function atualizarNotaDockTurmas() {
   const nota = $("orc-turmas-nota");
   if (!nota) return;
+  orcAcrAtualizarBotao();
   orcAtualizarAbas();
   if (orcTurmasGrupos.length === 0) { nota.textContent = ""; return; }
   const c = calcularOrcamento();
@@ -8358,6 +8367,7 @@ function renderizarDockTurmas(msgVazio) {
       const turmaId = linha.getAttribute("data-turma-linha");
       const campo = e.target.getAttribute("data-turma-campo");
       const valor = e.target.value || null;
+      if (e.target.type === "date" && valor && !dataComAnoValido(valor)) return; // ano ainda incompleto (ex.: 0002): espera terminar de digitar
       const t = orcTurmasListaPlana().find((x) => x.id === turmaId);
       if (t) t[campo] = valor;
       await supabase.from("turmas").update({ [campo]: valor }).eq("id", turmaId);
@@ -8365,6 +8375,66 @@ function renderizarDockTurmas(msgVazio) {
   });
   atualizarNotaDockTurmas();
 }
+
+
+// ---- Acrescentar turmas ao orçamento (no final ou entre turmas já criadas) ----
+// As turmas seguintes são reclassificadas (B→D…) e as novas ocupam as letras liberadas; a quantidade de turmas e o total de alunos sobem
+// (alunos por turma se mantém) e o cálculo do orçamento é gravado de novo.
+const orcLetraIdx = (l) => { const s = String(l || "").toUpperCase(); return s.length === 1 ? s.charCodeAt(0) - 65 : s.length === 2 ? (s.charCodeAt(0) - 64) * 26 + (s.charCodeAt(1) - 65) : -1; };
+const orcIdxLetra = (i) => (i < 0 || i > 701 ? "?" : i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(65 + Math.floor(i / 26) - 1) + String.fromCharCode(65 + i % 26));
+function orcAcrLetras() { return orcTurmasGrupos.map((g) => g.letra).filter((l) => orcLetraIdx(l) >= 0).sort((a, b) => orcLetraIdx(a) - orcLetraIdx(b)); }
+function orcAcrAtualizarBotao() {
+  const b = $("btn-orc-acrescentar-turmas");
+  if (!b) return;
+  b.classList.toggle("hidden", !(editandoOrcamentoId && orcTurmasGrupos.length > 0 && !orcModoPessoa()));
+}
+function orcAcrPrevia() {
+  const qtd = Math.floor(Number($("orc-acr-qtd").value) || 0);
+  const letras = orcAcrLetras();
+  const pos = $("orc-acr-pos").value;
+  const el = $("orc-acr-previa");
+  if (!(qtd >= 1) || !letras.length) { el.textContent = ""; return; }
+  const ref = pos ? orcLetraIdx(pos) : orcLetraIdx(letras[letras.length - 1]);
+  const novas = Array.from({ length: qtd }, (_, i) => orcIdxLetra(ref + 1 + i));
+  const mudam = letras.filter((l) => orcLetraIdx(l) > ref).map((l) => `${l}→${orcIdxLetra(orcLetraIdx(l) + qtd)}`);
+  const dias = (orcTurmasGrupos.find((g) => g.letra === (pos || letras[letras.length - 1])) || { linhas: [] }).linhas.length || 1;
+  el.innerHTML = `Serão criadas ${qtd} turma(s): <b>${novas.join(", ")}</b>${dias > 1 ? ` (cada uma com ${dias} dias)` : ""}, sem data e sem instrutor. `
+    + (mudam.length ? `As turmas seguintes mudam de letra: <b>${mudam.length > 12 ? mudam.slice(0, 6).join(", ") + " … " + mudam.slice(-3).join(", ") : mudam.join(", ")}</b>. ` : "")
+    + `O orçamento passa para ${(Number($("orc-qtd-turmas").value) || 0) + qtd} turmas e ${(Number($("orc-qtd-alunos").value) || 0) + qtd * (Number($("orc-qtd-alunos-turma").value) || 0)} alunos, e o valor é recalculado.`;
+}
+$("btn-orc-acrescentar-turmas").addEventListener("click", () => {
+  const letras = orcAcrLetras();
+  $("orc-acr-pos").innerHTML = `<option value="">No final do orçamento</option>` + letras.map((l) => `<option value="${l}">Depois da turma ${l}</option>`).join("");
+  $("orc-acr-qtd").value = 1;
+  $("orc-acr-erro").classList.add("hidden");
+  $("orc-acr-painel").classList.remove("hidden");
+  orcAcrPrevia();
+});
+$("btn-orc-acr-cancelar").addEventListener("click", () => $("orc-acr-painel").classList.add("hidden"));
+$("orc-acr-qtd").addEventListener("input", orcAcrPrevia);
+$("orc-acr-pos").addEventListener("change", orcAcrPrevia);
+$("btn-orc-acr-confirmar").addEventListener("click", async () => {
+  const erro = (m) => { const e = $("orc-acr-erro"); e.textContent = m; e.classList.remove("hidden"); };
+  $("orc-acr-erro").classList.add("hidden");
+  const qtd = Math.floor(Number($("orc-acr-qtd").value) || 0);
+  if (!(qtd >= 1 && qtd <= 100)) return erro("Informe de 1 a 100 turmas.");
+  if (!editandoOrcamentoId) return erro("Salve o orçamento antes de acrescentar turmas.");
+  if (orcEditorSujo) return erro("Há alterações não salvas neste orçamento. Salve o orçamento e tente de novo.");
+  const btn = $("btn-orc-acr-confirmar");
+  btn.disabled = true; btn.textContent = "Acrescentando…";
+  try {
+    const { data, error } = await supabase.rpc("acrescentar_turmas_orcamento", { p_orc: editandoOrcamentoId, p_qtd: qtd, p_apos: $("orc-acr-pos").value || null });
+    if (error) return erro(error.message || "Não foi possível acrescentar as turmas.");
+    $("orc-qtd-turmas").value = data.qtd_turmas;
+    $("orc-qtd-alunos").value = data.qtd_alunos;
+    recalcularOrcamentoTela();
+    $("orc-acr-painel").classList.add("hidden");
+    await salvarOrcamento(); // grava o cálculo com a nova quantidade de turmas e alunos
+    await carregarTabelaTurmasOrcamento(editandoOrcamentoId);
+  } finally {
+    btn.disabled = false; btn.textContent = "Acrescentar";
+  }
+});
 
 $("btn-orc-novo").addEventListener("click", abrirNovoOrcamento);
 $("btn-cancelar-painel-orcamento").addEventListener("click", () => { sairEditorOrcamentoPermitido(); });
@@ -12222,9 +12292,10 @@ function renderizarListaAgendTurmas() {
     });
   });
   cont.querySelectorAll("[data-agend-turma-data]").forEach((el) => {
-    el.addEventListener("change", (e) =>
-      definirDataAgendTurma(e.target.getAttribute("data-agend-turma-data"), e.target.value)
-    );
+    el.addEventListener("change", (e) => {
+      if (e.target.value && !dataComAnoValido(e.target.value)) return; // ano ainda incompleto (ex.: 0002): espera terminar de digitar
+      definirDataAgendTurma(e.target.getAttribute("data-agend-turma-data"), e.target.value);
+    });
   });
   cont.querySelectorAll("[data-agend-turma-horario]").forEach((el) => {
     el.addEventListener("change", (e) =>
