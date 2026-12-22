@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.22 · 22/12/2026";
+const APP_VERSAO = "Prod 2.23 · 22/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -8405,10 +8405,10 @@ function orcDemonstrativoDados() {
     const imposto = preco * c.imposto / 100;
     const margem = preco - custo - apoio - imposto;
     const desconto = preco * c.desconto / 100;
-    return { item: i.l.item, custo, preco, margem, apoio, desconto, imposto, receita: margem + apoio - desconto };
+    return { item: i.l.item, custo, preco, final: preco - desconto, margem, apoio, desconto, imposto, receita: margem + apoio - desconto };
   });
   const soma = (k) => linhas.reduce((s, l) => s + l[k], 0);
-  const tot = { custo: soma("custo"), preco: soma("preco"), margem: soma("margem"), apoio: soma("apoio"), desconto: soma("desconto"), imposto: soma("imposto"), receita: soma("receita") };
+  const tot = { custo: soma("custo"), preco: soma("preco"), final: soma("final"), margem: soma("margem"), apoio: soma("apoio"), desconto: soma("desconto"), imposto: soma("imposto"), receita: soma("receita") };
   const emp = empresaSelecionadaOrc();
   const vend = $("orc-vendedor");
   const dataIso = $("orc-data").value;
@@ -8424,7 +8424,7 @@ function orcDemonstrativoDados() {
     receitaAlunoDesc: alunos ? tot.receita / alunos : 0,
   };
 }
-const DEMO_COLS = [["custo", "Custo"], ["receita", "Margem + apoio − desconto"], ["margem", "Margem"], ["apoio", "Apoio"], ["desconto", "Desconto"], ["imposto", "Imposto"]];
+const DEMO_COLS = [["custo", "Custo"], ["preco", "Valor cheio"], ["final", "Valor final (com desconto)"], ["receita", "Margem + apoio − desconto"], ["margem", "Margem"], ["apoio", "Apoio"], ["desconto", "Desconto"], ["imposto", "Imposto"]];
 function orcDemonstrativoHtml(d) {
   const f = fmtBRL;
   const cab = (rot, val) => `<div class="rounded-md border border-slate-200 bg-white px-3 py-2"><p class="text-[10px] uppercase tracking-wide text-slate-500">${rot}</p><p class="text-sm font-semibold text-slate-900">${val}</p></div>`;
@@ -8478,13 +8478,13 @@ $("btn-orc-demo-pdf").addEventListener("click", async () => {
       doc.text(doc.splitTextToSize(String(v), bw - 4)[0], x, yy + 8); doc.setFont("helvetica", "normal");
     });
     y += 32;
-    const larg = [78, 34, 38, 34, 34, 34, 34].map((x) => x * ((W - 2 * M) / 286));
+    const larg = [55, 29, 29, 32, 34, 29, 29, 29, 29].map((x) => x * ((W - 2 * M) / 295));
     const cab = ["Custo", ...DEMO_COLS.map(([, r]) => r)];
     const desenhaCab = () => {
-      doc.setFillColor(241, 245, 249); doc.rect(M, y, W - 2 * M, 7, "F");
-      doc.setFont("helvetica", "bold"); doc.setFontSize(8);
-      let x = M; cab.forEach((t, i) => { if (i === 0) doc.text(t, x + 1.5, y + 4.7); else doc.text(t, x + larg[i] - 1.5, y + 4.7, { align: "right" }); x += larg[i]; });
-      y += 7; doc.setFont("helvetica", "normal");
+      doc.setFillColor(241, 245, 249); doc.rect(M, y, W - 2 * M, 10, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(7.5);
+      let x = M; cab.forEach((t, i) => { if (i === 0) doc.text(t, x + 1.5, y + 4.4); else doc.text(doc.splitTextToSize(t, larg[i] - 3), x + larg[i] - 1.5, y + 4, { align: "right" }); x += larg[i]; });
+      y += 10; doc.setFont("helvetica", "normal");
     };
     desenhaCab();
     const linha = (nome, vals, negrito) => {
