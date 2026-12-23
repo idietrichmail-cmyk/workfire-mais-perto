@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.26 · 22/12/2026";
+const APP_VERSAO = "Prod 2.27 · 22/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -8405,19 +8405,24 @@ function orcDemonstrativoDados() {
     const imposto = preco * c.imposto / 100;
     const margem = preco - custo - apoio - imposto;
     const desconto = preco * c.desconto / 100;
-    return { item: i.l.item, custo, preco, final: preco - desconto, margem, apoio, desconto, imposto, margemApos: margem - desconto, receita: margem + apoio - desconto };
+    // depois do desconto: apoio e imposto continuam sendo o mesmo % do preço final; o custo mantém o valor e a margem é o que sobra
+    const final = preco - desconto;
+    const apoioApos = final * c.apoio / 100;
+    const impostoApos = final * c.imposto / 100;
+    const margemApos = final - custo - apoioApos - impostoApos;
+    return { item: i.l.item, custo, preco, final, margem, apoio, desconto, imposto, apoioApos, impostoApos, margemApos, receita: margemApos + apoioApos };
   });
   const soma = (k) => linhas.reduce((s, l) => s + l[k], 0);
-  const tot = { custo: soma("custo"), preco: soma("preco"), final: soma("final"), margem: soma("margem"), apoio: soma("apoio"), desconto: soma("desconto"), imposto: soma("imposto"), margemApos: soma("margemApos"), receita: soma("receita") };
+  const tot = { custo: soma("custo"), preco: soma("preco"), final: soma("final"), margem: soma("margem"), apoio: soma("apoio"), desconto: soma("desconto"), imposto: soma("imposto"), margemApos: soma("margemApos"), apoioApos: soma("apoioApos"), impostoApos: soma("impostoApos"), receita: soma("receita") };
   const emp = empresaSelecionadaOrc();
   const vend = $("orc-vendedor");
   const dataIso = $("orc-data").value;
   const alunos = c.q.alunos || 0;
   // Quadro de distribuição: % de cada componente sobre o preço e, depois do desconto, sobre o preço final.
-  // Custo, apoio e imposto mantêm o valor em R$; o desconto sai da margem.
+  // Depois do desconto: o custo mantém o valor em R$; apoio e imposto seguem o mesmo % do preço final; a margem é o que sobra.
   const pc = (v, base) => (base > 0 ? v / base * 100 : 0);
   const dist = [
-    ["Custo", tot.custo, tot.custo], ["Apoio", tot.apoio, tot.apoio], ["Margem", tot.margem, tot.margem - tot.desconto], ["Imposto", tot.imposto, tot.imposto],
+    ["Custo", tot.custo, tot.custo], ["Apoio", tot.apoio, tot.apoioApos], ["Margem", tot.margem, tot.margemApos], ["Imposto", tot.imposto, tot.impostoApos],
   ].map(([nome, antes, depois]) => ({ nome, pAntes: pc(antes, tot.preco), vAntes: antes, pDepois: pc(depois, tot.final), vDepois: depois }));
   return {
     numero: $("orc-numero").value.trim() || "novo",
@@ -8439,7 +8444,7 @@ function orcDemonstrativoDados() {
   };
 }
 const DEMO_COLS = [["custo", "Custo"], ["margem", "Margem"], ["apoio", "Apoio"], ["imposto", "Imposto"], ["preco", "Preço"], ["desconto", "Desconto"], ["final", "Preço final"], ["margemApos", "Margem após desconto"]];
-const DEMO_NOTA = (d) => `Valores do orçamento todo (${d.turmas} turma(s)). Apoio ${fmtPercOrc(d.perc.apoio)}, margem ${fmtPercOrc(d.perc.margem)} e imposto ${fmtPercOrc(d.perc.imposto)} calculados sobre o preço de cada custo; o desconto de ${fmtPercOrc(d.perc.desconto)} incide sobre o preço e sai da margem (margem após desconto = margem − desconto). Preço final = preço − desconto. O imposto é mostrado sobre o preço; no quadro COM/SEM CBS ele incide sobre o valor já com desconto, por isso a margem final desse quadro pode ficar um pouco acima da soma da margem após desconto (diferença = imposto % × valor do desconto).`;
+const DEMO_NOTA = (d) => `Valores do orçamento todo (${d.turmas} turma(s)). Antes do desconto, apoio ${fmtPercOrc(d.perc.apoio)}, margem ${fmtPercOrc(d.perc.margem)} e imposto ${fmtPercOrc(d.perc.imposto)} incidem sobre o preço de cada custo. Preço final = preço − desconto (${fmtPercOrc(d.perc.desconto)}). Depois do desconto, apoio e imposto continuam com o mesmo percentual, agora sobre o preço final; o custo mantém o valor e a margem após desconto é o que sobra (preço final − custo − apoio − imposto).`;
 function orcDemonstrativoHtml(d) {
   const f = fmtBRL, p = fmtPercOrc;
   const cab = (rot, val) => `<div class="rounded border border-slate-200 bg-white px-2.5 py-1"><p class="text-[9px] uppercase tracking-wide text-slate-500 leading-tight">${rot}</p><p class="text-sm font-semibold text-slate-900 leading-tight">${val}</p></div>`;
