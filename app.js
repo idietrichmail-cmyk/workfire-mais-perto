@@ -36,7 +36,7 @@ async function buscarTodos(montarConsulta) {
 // Versão do aplicativo — atualizar (número + data) a cada entrega feita ao
 // usuário, junto com o commit. Mostrada no cabeçalho de todas as páginas e no
 // rodapé do menu lateral. Também atualizar o "?v=" do app.js no index.html.
-const APP_VERSAO = "Prod 2.27 · 22/12/2026";
+const APP_VERSAO = "Prod 2.28 · 23/12/2026";
 if ($("app-header-versao")) $("app-header-versao").textContent = `Versão: ${APP_VERSAO}`;
 
 // ---------------------------------------------------------
@@ -8443,8 +8443,11 @@ function orcDemonstrativoDados() {
     receitaAlunoDesc: alunos ? tot.receita / alunos : 0,
   };
 }
-const DEMO_COLS = [["custo", "Custo"], ["margem", "Margem"], ["apoio", "Apoio"], ["imposto", "Imposto"], ["preco", "Preço"], ["desconto", "Desconto"], ["final", "Preço final"], ["margemApos", "Margem após desconto"]];
-const DEMO_NOTA = (d) => `Valores do orçamento todo (${d.turmas} turma(s)). Antes do desconto, apoio ${fmtPercOrc(d.perc.apoio)}, margem ${fmtPercOrc(d.perc.margem)} e imposto ${fmtPercOrc(d.perc.imposto)} incidem sobre o preço de cada custo. Preço final = preço − desconto (${fmtPercOrc(d.perc.desconto)}). Depois do desconto, apoio e imposto continuam com o mesmo percentual, agora sobre o preço final; o custo mantém o valor e a margem após desconto é o que sobra (preço final − custo − apoio − imposto).`;
+// [chave, título, fundo (verde = preço, azul = preço final), grupo "valores após o desconto"]
+const DEMO_COLS = [["custo", "Custo"], ["margem", "Margem"], ["apoio", "Apoio"], ["imposto", "Imposto"], ["preco", "Preço", "verde"], ["desconto", "Desconto"],
+  ["final", "Preço final", "azul", true], ["apoioApos", "Apoio", null, true], ["margemApos", "Margem", null, true]];
+const DEMO_FUNDO = { verde: { css: "bg-emerald-50", rgb: [220, 252, 231] }, azul: { css: "bg-sky-50", rgb: [224, 242, 254] } };
+const DEMO_NOTA = (d) => `Valores do orçamento todo (${d.turmas} turma(s)). Antes do desconto, apoio ${fmtPercOrc(d.perc.apoio)}, margem ${fmtPercOrc(d.perc.margem)} e imposto ${fmtPercOrc(d.perc.imposto)} incidem sobre o preço de cada custo. Preço final = preço − desconto (${fmtPercOrc(d.perc.desconto)}). Nos valores após o desconto, o apoio continua com o mesmo percentual, agora sobre o preço final (o imposto também, sobre o preço final); o custo mantém o valor e a margem é o que sobra (preço final − custo − apoio − imposto).`;
 function orcDemonstrativoHtml(d) {
   const f = fmtBRL, p = fmtPercOrc;
   const cab = (rot, val) => `<div class="rounded border border-slate-200 bg-white px-2.5 py-1"><p class="text-[9px] uppercase tracking-wide text-slate-500 leading-tight">${rot}</p><p class="text-sm font-semibold text-slate-900 leading-tight">${val}</p></div>`;
@@ -8470,10 +8473,12 @@ function orcDemonstrativoHtml(d) {
       <div class="overflow-x-auto rounded border border-slate-200 bg-white md:min-w-[440px]">${quadro}</div>
     </div>
     <div class="overflow-x-auto rounded border border-slate-200 bg-white">
-      <table class="w-full text-xs"><thead><tr class="bg-slate-50 text-slate-500 uppercase tracking-wide text-[10px]"><th class="px-2 py-1 text-left">Custo</th>
-        ${DEMO_COLS.map(([, r]) => `<th class="px-2 py-1 text-right">${r}</th>`).join("")}</tr></thead>
-        <tbody>${d.linhas.map((l) => `<tr class="border-t border-slate-100"><td class="px-2 py-0.5">${escH(l.item)}</td>${DEMO_COLS.map(([k]) => `<td class="${td}">${f(l[k])}</td>`).join("")}</tr>`).join("")}</tbody>
-        <tfoot><tr class="border-t-2 border-slate-300 bg-slate-50 font-semibold"><td class="px-2 py-1">Total</td>${DEMO_COLS.map(([k]) => `<td class="${td}">${f(d.tot[k])}</td>`).join("")}</tr></tfoot></table>
+      <table class="w-full text-xs"><thead>
+        <tr class="bg-slate-50 text-slate-500 uppercase tracking-wide text-[10px]"><th colspan="${DEMO_COLS.length - 2}" class="px-2 pt-1"></th><th colspan="3" class="px-2 pt-1 text-center normal-case text-slate-700 border-b border-slate-300">Valores após o desconto</th></tr>
+        <tr class="bg-slate-50 text-slate-500 uppercase tracking-wide text-[10px]"><th class="px-2 py-1 text-left">Custo</th>
+        ${DEMO_COLS.map(([, r, fu]) => `<th class="px-2 py-1 text-right ${fu ? DEMO_FUNDO[fu].css : ""}">${r}</th>`).join("")}</tr></thead>
+        <tbody>${d.linhas.map((l) => `<tr class="border-t border-slate-100"><td class="px-2 py-0.5">${escH(l.item)}</td>${DEMO_COLS.map(([k, , fu]) => `<td class="${td} ${fu ? DEMO_FUNDO[fu].css : ""}">${f(l[k])}</td>`).join("")}</tr>`).join("")}</tbody>
+        <tfoot><tr class="border-t-2 border-slate-300 bg-slate-50 font-semibold"><td class="px-2 py-1">Total</td>${DEMO_COLS.map(([k, , fu]) => `<td class="${td} ${fu ? DEMO_FUNDO[fu].css : ""}">${f(d.tot[k])}</td>`).join("")}</tr></tfoot></table>
     </div>
     <p class="mt-1.5 text-[10px] text-slate-500">${escH(DEMO_NOTA(d))}</p>`;
 }
@@ -8498,22 +8503,33 @@ function orcPdfTabela(doc, x, y, cols, rows, o) {
     if (align === "r") doc.text(txt, xx + larg[i] - 1.2, yy, { align: "right" });
     else doc.text(doc.splitTextToSize(txt, larg[i] - 2.4)[0] || "", xx + 1.2, yy);
   };
+  const gh = o.grupo ? 4 : 0; // linha de grupo acima dos títulos ("Valores após o desconto")
+  const fundos = (yy, alt) => { let xf = x; cols.forEach((c, i) => { if (c.fill) { doc.setFillColor(...c.fill); doc.rect(xf, yy, larg[i], alt, "F"); } xf += larg[i]; }); };
   const cabeca = () => {
-    doc.setFillColor(241, 245, 249); doc.rect(x, y, W, o.hh, "F");
+    doc.setFillColor(241, 245, 249); doc.rect(x, y, W, o.hh + gh, "F");
+    fundos(y + gh, o.hh);
+    if (o.grupo) {
+      const gx = x + larg.slice(0, o.grupo.de).reduce((a, b) => a + b, 0);
+      const gw = larg.slice(o.grupo.de, o.grupo.ate + 1).reduce((a, b) => a + b, 0);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(o.fs - 0.3); doc.setTextColor(50);
+      doc.text(san(o.grupo.t), gx + gw / 2, y + 2.9, { align: "center" });
+      doc.setDrawColor(150); doc.line(gx + 1, y + gh - 0.3, gx + gw - 1, y + gh - 0.3);
+    }
     doc.setFont("helvetica", "bold"); doc.setFontSize(o.fs - 0.5); doc.setTextColor(80);
     let xx = x;
     cols.forEach((c, i) => {
       const ls = doc.splitTextToSize(san(c.t), larg[i] - 2.4);
-      ls.slice(0, 2).forEach((l, k) => { if (c.al === "r") doc.text(l, xx + larg[i] - 1.2, y + 3 + k * (o.fs * 0.4), { align: "right" }); else doc.text(l, xx + 1.2, y + 3 + k * (o.fs * 0.4)); });
+      ls.slice(0, 2).forEach((l, k) => { if (c.al === "r") doc.text(l, xx + larg[i] - 1.2, y + gh + 3 + k * (o.fs * 0.4), { align: "right" }); else doc.text(l, xx + 1.2, y + gh + 3 + k * (o.fs * 0.4)); });
       xx += larg[i];
     });
-    y += o.hh; doc.setTextColor(0);
+    y += o.hh + gh; doc.setTextColor(0);
   };
   cabeca();
   rows.forEach((r) => {
     if (y + o.rh > o.H - o.M) { doc.addPage(); y = o.M; cabeca(); } // muitos itens: continua na página seguinte
     doc.setDrawColor(r.forte ? 140 : 226, r.forte ? 140 : 232, r.forte ? 140 : 240); doc.line(x, y, x + W, y);
     if (r.forte) { doc.setFillColor(248, 250, 252); doc.rect(x, y, W, o.rh, "F"); }
+    fundos(y, o.rh);
     doc.setFont("helvetica", r.forte ? "bold" : "normal"); doc.setFontSize(o.fs);
     let x2 = x; r.v.forEach((v, i) => { if (v !== "") cel(v, i, x2, y + o.rh * 0.68, cols[i].al); x2 += larg[i]; });
     y += o.rh;
@@ -8560,7 +8576,7 @@ $("btn-orc-demo-pdf").addEventListener("click", async () => {
     const notaLin = doc.splitTextToSize(DEMO_NOTA(d).replace(/−/g, "-"), W - 2 * M).length;
     const linhasTot = Math.max(n + 2, 9) + (n + 2);
     const disponivel = H - M - y - notaLin * 3 - 14; // título da 3ª tabela, folgas e nota
-    const rh = Math.max(3.1, Math.min(5.6, (disponivel - 2 * 6.5) / linhasTot));
+    const rh = Math.max(3.1, Math.min(5.6, (disponivel - 2 * 6.5 - 4) / linhasTot));
     const fs = Math.max(6, Math.min(8, rh * 1.45));
     const o = { rh, fs, hh: 6.5, H, M };
     // faixa do meio: itens (esquerda) + quadro de distribuição (direita)
@@ -8579,11 +8595,11 @@ $("btn-orc-demo-pdf").addEventListener("click", async () => {
     y = Math.max(yI, yQ) + 3;
     // demonstrativo por custo
     doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(0); doc.text("Demonstrativo por custo", M, y + 2.5); y += 4;
-    const lc = [58, 31, 31, 31, 31, 31, 28, 31, 33].map((x) => x * ((W - 2 * M) / 305));
-    const colsC = [{ t: "Custo", w: lc[0], al: "l" }, ...DEMO_COLS.map(([, r], i) => ({ t: r, w: lc[i + 1], al: "r" }))];
+    const lc = [46, 27, 26, 25, 26, 29, 25, 29, 25, 26].map((x) => x * ((W - 2 * M) / 284));
+    const colsC = [{ t: "Custo", w: lc[0], al: "l" }, ...DEMO_COLS.map(([, r, fu], i) => ({ t: r, w: lc[i + 1], al: "r", fill: fu ? DEMO_FUNDO[fu].rgb : null }))];
     const rowsC = d.linhas.map((l) => ({ v: [l.item, ...DEMO_COLS.map(([k]) => f(l[k]))] }));
     rowsC.push({ forte: true, v: ["Total", ...DEMO_COLS.map(([k]) => f(d.tot[k]))] });
-    y = orcPdfTabela(doc, M, y, colsC, rowsC, o) + 2.5;
+    y = orcPdfTabela(doc, M, y, colsC, rowsC, { ...o, grupo: { de: DEMO_COLS.length - 2, ate: DEMO_COLS.length, t: "Valores após o desconto" } }) + 2.5;
     doc.setFont("helvetica", "normal"); doc.setFontSize(6.3); doc.setTextColor(100);
     doc.text(doc.splitTextToSize(DEMO_NOTA(d).replace(/−/g, "-"), W - 2 * M), M, y + 2);
     baixarBlobArquivo(doc.output("blob"), `Demonstrativo orcamento ${d.numero}.pdf`);
